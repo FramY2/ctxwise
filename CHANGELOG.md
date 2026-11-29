@@ -5,10 +5,19 @@ and semantic versioning.
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-11-29
+
 ### Added
 
-- `react-router-v7` stack budget preset for React Router v7 Framework Mode with TypeScript and Vite.
-- `spring-boot-java` stack budget preset for Java 21, Spring Boot 3, and JPA.
+- **2 new community-contributed stack budget presets** (bringing the built-in catalog to 23 presets):
+  - `react-router-v7` (React Router v7 + TypeScript + Vite) — contributed by [@ferronatin](https://github.com/ferronatin) in [#73](https://github.com/FramY2/ctxwise/pull/73).
+  - `spring-boot-java` (Java 21 + Spring Boot 3 + JPA, with dedicated unit tests) — contributed by [@Arniedude5342](https://github.com/Arniedude5342) in [#74](https://github.com/FramY2/ctxwise/pull/74).
+
+### Changed
+
+- Updated `README.md` to list all 23 built-in presets and link directly to current open `good first issue` preset issues.
+- Updated `@types/node` to `26.6.11`, and `vitest` / `@vitest/coverage-v8` to `5.1.2` ([#75](https://github.com/FramY2/ctxwise/pull/75)).
+- Bumped `@framy2/ctxwise`, `ctxwise-vscode`, Claude Code / Codex plugin manifests, and web calculator version pills to `v1.6.0`.
 
 ## [1.5.0] - 2026-11-22
 
