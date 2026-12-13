@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstatSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -248,10 +248,19 @@ function median(values) {
   );
 }
 
-function score(path) {
-  const stat = lstatSync(path);
-  check(stat.isFile() && stat.size <= 128 * 1024);
-  const sheet = JSON.parse(readFileSync(path, "utf8").replace(/^\uFEFF/, ""));
+async function readObservations() {
+  check(!process.stdin.isTTY);
+  const input = Buffer.alloc(128 * 1024);
+  let size = 0;
+  for await (const chunk of process.stdin) {
+    check(chunk.length <= input.length - size);
+    size += chunk.copy(input, size);
+  }
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  return JSON.parse(decoder.decode(input.subarray(0, size)));
+}
+
+function score(sheet) {
   const rows = validate(sheet);
   const arm = (condition) =>
     rows.filter((_, i) => runs[i].condition === condition);
@@ -316,14 +325,15 @@ try {
     result = preflight(resolve(argument ?? join(here, "../../..")));
   else if (action === "plan" && !argument) result = { ...plan, planSha256 };
   else if (action === "template" && !argument) result = template;
-  else if (action === "score" && argument) result = score(argument);
+  else if (action === "score" && argument === undefined)
+    result = score(await readObservations());
   else check(false);
   process.stdout.write(JSON.stringify(result, null, 2) + "\n");
 } catch {
   process.stderr.write(
     action === "preflight"
       ? "Maintenance preflight failed. Check both local histories, pinned commits and task facts.\n"
-      : "Invalid maintenance command or observations. See benchmarks/maintenance/README.md.\n",
+      : "Invalid maintenance command or observations. Pipe up to 128 KiB of UTF-8 JSON to score on stdin. See benchmarks/maintenance/README.md.\n",
   );
   process.exitCode = 1;
 }

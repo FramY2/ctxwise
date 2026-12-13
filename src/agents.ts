@@ -1,5 +1,6 @@
 import { isUtf8 } from "node:buffer";
 import { createHash, randomUUID } from "node:crypto";
+import { constants } from "node:fs";
 import {
   lstat,
   mkdir,
@@ -696,17 +697,46 @@ interface ExistingGuidance {
 async function readGuidance(
   path: string,
 ): Promise<ExistingGuidance | undefined> {
-  const info = await lstat(path).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT") return undefined;
-    throw error;
-  });
-  if (!info) return undefined;
-  if (!info.isFile())
-    throw new Error("Expected a regular guidance file: " + basename(path));
-  const bytes = await readFile(path);
-  if (!isUtf8(bytes))
-    throw new Error("Guidance must be UTF-8: " + basename(path));
-  return { content: bytes.toString("utf8"), mode: info.mode & 0o777 };
+  const invalidFile = () =>
+    new Error("Expected a regular guidance file: " + basename(path));
+  // Open once. Where available, reject final symlinks in the OS and avoid
+  // blocking on special files before we can inspect the opened descriptor.
+  const flags =
+    constants.O_RDONLY |
+    (constants.O_NOFOLLOW ?? 0) |
+    (constants.O_NONBLOCK ?? 0);
+  const handle = await open(path, flags).catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return undefined;
+      if (error.code === "ELOOP" || error.code === "EISDIR")
+        throw invalidFile();
+      throw error;
+    },
+  );
+  if (!handle) return undefined;
+  try {
+    const info = await handle.stat({ bigint: true });
+    // Windows lacks O_NOFOLLOW. Confirm the directory entry names this
+    // regular file, then read the same handle even if the name changes.
+    const entry = await lstat(path, { bigint: true });
+    if (!info.isFile() || !entry.isFile()) throw invalidFile();
+    if (entry.dev !== info.dev || entry.ino !== info.ino) {
+      throw new Error(
+        "Guidance changed during sync: " +
+          basename(path) +
+          ". Review and retry.",
+      );
+    }
+    const bytes = await handle.readFile();
+    if (!isUtf8(bytes))
+      throw new Error("Guidance must be UTF-8: " + basename(path));
+    return {
+      content: bytes.toString("utf8"),
+      mode: Number(info.mode & 0o777n),
+    };
+  } finally {
+    await handle.close();
+  }
 }
 
 async function assertCursorDirectories(root: string): Promise<void> {
@@ -787,13 +817,14 @@ export async function syncAgentGuidance(options: {
     cursor: ".cursor/rules/ctxwise.mdc",
   };
   const auto = !options.from || options.from === "auto";
-  const sourceAgent =
-    options.from === "claude" ||
-    (auto && !(await exists(join(root, paths.codex))))
-      ? "claude"
-      : "codex";
+  let sourceAgent: "claude" | "codex" =
+    options.from === "claude" ? "claude" : "codex";
+  let source = await readGuidance(join(root, paths[sourceAgent]));
+  if (!source && auto) {
+    sourceAgent = "claude";
+    source = await readGuidance(join(root, paths.claude));
+  }
   const sourcePath = paths[sourceAgent];
-  const source = await readGuidance(join(root, sourcePath));
   if (!source) {
     throw new Error(
       auto

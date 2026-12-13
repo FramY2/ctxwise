@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   analyzeImpact,
+  analyzeRootGuidance,
   renderImpactMarkdown,
   renderImpactText,
 } from "../../src/impact.js";
@@ -56,6 +57,36 @@ function fixture(run: (root: string) => Promise<void>) {
 }
 
 describe("Context Impact", () => {
+  it(
+    "compares verified in-memory root documents exactly like committed files",
+    () =>
+      fixture(async (projectRoot) => {
+        const before = Buffer.from("abc\n".repeat(8150));
+        const after = Buffer.from("abc\n".repeat(8300));
+        const base = await commit(projectRoot, { "AGENTS.md": before });
+        const head = await commit(projectRoot, { "AGENTS.md": after });
+        const fromGit = await analyzeImpact({ projectRoot, base, head });
+        const fromMemory = analyzeRootGuidance({ base, head, before, after });
+        expect(fromMemory).toEqual(fromGit);
+        expect(fromMemory.scopes[0]?.after.omittedBytes).toBe(432);
+        expect(
+          analyzeRootGuidance({ base, head, before, after: before }).scopes,
+        ).toEqual([]);
+        expect(() =>
+          analyzeRootGuidance({ base: "bad-label", head, before, after }),
+        ).toThrow(/revision/i);
+        for (const invalid of [
+          Buffer.from([255]),
+          Buffer.from([0]),
+          Buffer.alloc(1048577, 97),
+        ]) {
+          expect(() =>
+            analyzeRootGuidance({ base, head, before, after: invalid }),
+          ).toThrow(/document/i);
+        }
+      }),
+    15000,
+  );
   it(
     "ignores empty shadowed placeholders until they contain actual guidance",
     () =>

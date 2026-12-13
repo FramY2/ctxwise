@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { isUtf8 } from "node:buffer";
+import { constants, existsSync } from "node:fs";
+import { mkdir, open, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
@@ -156,9 +157,27 @@ function byteBudget(value: string): number {
 
 async function readManifest(file: string): Promise<unknown> {
   try {
-    const info = await stat(file);
-    if (!info.isFile() || info.size > 16 * 1024 * 1024) throw new Error();
-    return JSON.parse(await readFile(file, "utf8")) as unknown;
+    const handle = await open(
+      file,
+      constants.O_RDONLY | (constants.O_NONBLOCK ?? 0),
+    );
+    try {
+      const info = await handle.stat();
+      if (!info.isFile() || info.size > 16 * 1024 * 1024) throw new Error();
+      // Check and read the same open file. Bound growth to one extra byte.
+      const buf = Buffer.alloc(info.size + 1);
+      let n = 0;
+      while (n < buf.length) {
+        const { bytesRead } = await handle.read(buf, n, buf.length - n, n);
+        if (!bytesRead) break;
+        n += bytesRead;
+      }
+      const content = buf.subarray(0, n);
+      if (n !== info.size || !isUtf8(content)) throw new Error();
+      return JSON.parse(content.toString("utf8")) as unknown;
+    } finally {
+      await handle.close();
+    }
   } catch {
     throw new Error(
       "Cannot read MCP manifest. Use a valid JSON file up to 16 MiB.",

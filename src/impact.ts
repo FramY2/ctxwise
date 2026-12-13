@@ -1,3 +1,5 @@
+import { isUtf8 } from "node:buffer";
+import { createHash } from "node:crypto";
 import { posix } from "node:path";
 
 import {
@@ -259,12 +261,64 @@ export async function analyzeImpact(
       "Use at most 32 safe fallback filenames without path separators.",
     );
   const names = guidanceCandidateFilenames(fallbacks);
-  const { base, head, before, after, blobs, warnings } = await readImpactTrees(
+  const trees = await readImpactTrees(
     options.projectRoot,
     options.base,
     options.head ?? "HEAD",
     names,
   );
+  return compareTrees(trees, maxBytes, names);
+}
+
+/** Compare two root-only AGENTS.md snapshots in memory. The caller must
+ * verify the origin of the bytes and supply the matching full Git IDs. */
+export function analyzeRootGuidance(input: {
+  base: string;
+  head: string;
+  before: Buffer;
+  after: Buffer;
+}): ImpactReport {
+  const { base, head } = input;
+  if (![base, head].every((id) => /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(id)))
+    throw new Error("Provide full Git revision IDs for the root documents.");
+  const blobs = new Map<string, ImpactBlob>();
+  const root = (data: Buffer): GuidanceTree => {
+    if (data.length > 1024 * 1024 || data.includes(0) || !isUtf8(data))
+      throw new Error("Expected UTF-8 root documents up to 1 MiB.");
+    const oid = createHash("sha256").update(data).digest("hex");
+    blobs.set(oid, {
+      data,
+      bytes: data.length,
+      empty: !data.toString("utf8").trim(),
+    });
+    return new Map([[".", [{ path: "AGENTS.md", oid, regular: true }]]]);
+  };
+  return compareTrees(
+    {
+      base,
+      head,
+      before: root(input.before),
+      after: root(input.after),
+      blobs,
+      warnings: new Set<string>(),
+    },
+    DEFAULT_PROJECT_DOC_MAX_BYTES,
+    guidanceCandidateFilenames([]),
+  );
+}
+
+function compareTrees(
+  {
+    base,
+    head,
+    before,
+    after,
+    blobs,
+    warnings,
+  }: Awaited<ReturnType<typeof readImpactTrees>>,
+  maxBytes: number,
+  names: string[],
+): ImpactReport {
   const prior = snapshotReader(before, blobs, maxBytes);
   const current = snapshotReader(after, blobs, maxBytes);
   const directories = new Set([".", ...before.keys(), ...after.keys()]);

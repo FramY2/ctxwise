@@ -33,6 +33,9 @@ changes the MCP report contract. Review the migration notes before upgrading.
 
 - MCP reports now expose only declaration metadata. Missing totals are
   null. Use `coverage` and `observations` before comparing measurements.
+- For Codex audits, select a dedicated local home directory. If the home
+  itself is a symlink or junction, supply its real target directly. The
+  audit skips linked configuration files.
 - Preview `sync --dry-run` first. Divergent contents require an explicit
   `--from`. Replacements create exclusive backups. Markdown compaction
   preserves comments and scopes duplicate removal to adjacent list items.

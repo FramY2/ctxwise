@@ -1,13 +1,14 @@
 import {
   link,
   mkdir,
+  open,
   readFile,
   readdir,
   symlink,
   writeFile,
 } from "node:fs/promises";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   auditMultiAgentSurface,
@@ -19,6 +20,11 @@ import { buildAuditSnapshot } from "../../src/audit-summary.js";
 import { auditCodexSurface } from "../../src/audit.js";
 import { combineBudgetSnapshots } from "../../src/budget-agents.js";
 import { withTempDir } from "../support/temp.js";
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs/promises")>();
+  return { ...fs, open: vi.fn(fs.open) };
+});
 
 describe("Codex startup estimates", () => {
   it("uses the same active guidance and skill metadata as the budget", async () => {
@@ -87,6 +93,56 @@ describe("Codex startup estimates", () => {
 describe("conservative instruction sync", () => {
   const targets: SupportedAgentId[] = ["codex", "claude", "cursor"];
   const cursor = ".cursor/rules/ctxwise.mdc";
+  it("falls back to Claude guidance only when the preferred source is missing", async () => {
+    await withTempDir("ctxwise-fallback-", async (projectRoot) => {
+      await writeFile(join(projectRoot, "CLAUDE.md"), "shared rules");
+      const report = await syncAgentGuidance({ projectRoot });
+      expect(report.sourcePath).toBe("CLAUDE.md");
+      expect(await readFile(join(projectRoot, "AGENTS.md"), "utf8")).toBe(
+        "shared rules",
+      );
+      await writeFile(join(projectRoot, "AGENTS.md"), Buffer.from([255]));
+      await expect(syncAgentGuidance({ projectRoot })).rejects.toThrow(/UTF-8/);
+      expect((await readdir(projectRoot)).sort()).toEqual([
+        "AGENTS.md",
+        "CLAUDE.md",
+      ]);
+    });
+  });
+  it("rejects a stale opened file before reading it and closes the handle", async () => {
+    await withTempDir("ctxwise-stale-", async (root) => {
+      await writeFile(join(root, "AGENTS.md"), "current");
+      await writeFile(join(root, "older.md"), "earlier");
+      // Deterministically model a replaced directory entry after open, without
+      // relying on scheduling two concurrent filesystem operations.
+      const stale = await open(join(root, "older.md"), "r");
+      const read = vi.spyOn(stale, "readFile");
+      vi.mocked(open).mockResolvedValueOnce(stale);
+      try {
+        await expect(
+          syncAgentGuidance({ projectRoot: root, from: "agents" }),
+        ).rejects.toThrow(/changed during sync/);
+        expect(read).not.toHaveBeenCalled();
+        expect(stale.fd).toBe(-1);
+        expect((await readdir(root)).sort()).toEqual(["AGENTS.md", "older.md"]);
+      } finally {
+        vi.mocked(open).mockReset();
+        await stale.close();
+      }
+    });
+  });
+  it("does not accept a directory as the source or a replacement target", async () => {
+    await withTempDir("ctxwise-guidance-directory-", async (root) => {
+      await mkdir(join(root, "AGENTS.md"));
+      await writeFile(join(root, "CLAUDE.md"), "source");
+      for (const from of ["agents", "claude"] as const) {
+        await expect(
+          syncAgentGuidance({ projectRoot: root, from }),
+        ).rejects.toThrow(/regular guidance file/);
+      }
+      expect((await readdir(root)).sort()).toEqual(["AGENTS.md", "CLAUDE.md"]);
+    });
+  });
   it("only compacts adjacent plain bullets, preserving final newline semantics", () => {
     const rule = "- Always run integration checks before release.";
     const task = "- [ ] Verify each changed workspace separately.";

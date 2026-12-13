@@ -76,4 +76,4 @@ runs:
           npm ci --ignore-scripts --include=dev --no-audit --no-fund
           node node_modules/typescript/bin/tsc -p tsconfig.build.json
         )
-        node "$GITHUB_ACTION_PATH/scripts/run-action.mjs" "$work/dist/cli.js"
+        node "$GITHUB_ACTION_PATH/scripts/run-action.mjs" "$work/dist/cli.js" >> "$GITHUB_STEP_SUMMARY"

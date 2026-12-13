@@ -19,7 +19,7 @@ function cli(...args: string[]) {
 function fixture() {
   const sheet = cli("template");
   sheet.environment = {
-    nodeVersion: "22.0.0",
+    nodeVersion: "22.12.0",
     codexVersion: "1.0.0",
     baselineSha256: "a".repeat(64),
     focusedSha256: "b".repeat(64),
@@ -37,12 +37,19 @@ function fixture() {
   return sheet;
 }
 
-function score(sheet: unknown) {
-  return withTempDir("maintenance-score-", async (dir) => {
-    const path = join(dir, "observations.json");
-    await writeFile(path, JSON.stringify(sheet));
-    return cli("score", path);
-  });
+function scoreInput(input: string | Buffer, ...args: string[]) {
+  return JSON.parse(
+    execFileSync(process.execPath, [script, "score", ...args], {
+      encoding: "utf8",
+      input,
+      stdio: ["pipe", "pipe", "pipe"],
+      timeout: 5000,
+    }),
+  );
+}
+
+async function score(sheet: unknown) {
+  return scoreInput(JSON.stringify(sheet));
 }
 
 it("keeps the recorded historical gates paired with the current plan and exact selected test counts", async () => {
@@ -67,6 +74,32 @@ it("keeps the recorded historical gates paired with the current plan and exact s
 });
 
 describe("offline maintenance plan and scoring (synthetic fixtures only)", () => {
+  it("accepts UTF-8 stdin up to 128 KiB, including a BOM and Windows line endings", () => {
+    const sheet =
+      "\uFEFF" +
+      JSON.stringify(fixture(), null, 2).replaceAll("\n", "\r\n") +
+      "\r\n";
+    const limit = 128 * 1024;
+    const full = sheet + " ".repeat(limit - Buffer.byteLength(sheet));
+    expect(scoreInput(full).completed).toBe(36);
+    expect(() => scoreInput(full + " ")).toThrow(/Invalid maintenance/);
+    expect(() => scoreInput("")).toThrow(/Invalid maintenance/);
+    expect(() => scoreInput(Buffer.from([0xff, 0xfe]))).toThrow(
+      /Invalid maintenance/,
+    );
+  });
+
+  it("refuses even a valid observations file argument and never echoes input", () =>
+    withTempDir("maintenance-score-", async (dir) => {
+      const path = join(dir, "observations.json");
+      const input = JSON.stringify(fixture());
+      await writeFile(path, input);
+      expect(() => scoreInput(input, path)).toThrow(/Invalid maintenance/);
+      expect(() => scoreInput("MUST-NOT-ECHO")).toThrow(
+        /^((?!MUST-NOT-ECHO).)*$/s,
+      );
+    }));
+
   it("balances the first condition and pins every case to one model and two commits", () => {
     const plan = cli("plan");
     expect(plan).toEqual(cli("plan"));

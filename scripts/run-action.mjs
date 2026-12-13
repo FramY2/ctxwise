@@ -1,6 +1,6 @@
 // The action compiles its own checkout in RUNNER_TEMP. Only data is read from the workspace.
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -206,9 +206,8 @@ lines.push(
   "Local estimates exclude unmeasured runtime context. [CtxWise](https://github.com/FramY2/ctxwise)",
   "",
 );
-const summary = lines.join("\n");
-if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, summary);
-else process.stdout.write(summary);
+// The workflow owns the destination. Never open a path from the environment.
+process.stdout.write(lines.join("\n"));
 if (process.exitCode)
   process.stderr.write(
     "CtxWise checks failed. See the job summary. For impact, fetch both Git revisions.\n",

@@ -30,7 +30,8 @@ a named `{"server":"backup","tools":[...]}` response or a multi-server map.
 }
 ```
 
-Each input is at most 16 MiB. Keep server names consistent across snapshots.
+Each input must be a regular UTF-8 file of at most 16 MiB.
+Keep server names consistent across snapshots.
 Comparison rejects ambiguous names, duplicate tools, incomplete pagination
 and malformed responses with exit 1. It reads only the two supplied files.
 It never connects to a server. Examples are in [examples/mcp](../examples/mcp).

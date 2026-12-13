@@ -15,7 +15,8 @@ const exec = promisify(execFile);
 async function fixture(root: string, options: Record<string, string>) {
   const script = join(root, "fake.mjs");
   const calls = join(root, "calls");
-  const summary = join(root, "summary");
+  const summary = join(root, "unused-summary");
+  await writeFile(summary, "do not replace or append");
   await writeFile(
     script,
     `
@@ -48,9 +49,10 @@ async function fixture(root: string, options: Record<string, string>) {
     ({ stdout }) => ({ code: 0, stdout, stderr: "" }),
     ({ code, stdout, stderr }) => ({ code, stdout, stderr }),
   );
+  expect(await readFile(summary, "utf8")).toBe("do not replace or append");
   return {
     ...result,
-    summary: await readFile(summary, "utf8"),
+    summary: result.stdout,
     calls: (await readFile(calls, "utf8"))
       .trim()
       .split("\n")
@@ -71,9 +73,10 @@ describe("Composite action", { timeout: 20_000 }, () => {
     expect(run).toContain("npm ci --ignore-scripts");
     expect(run).toContain("GITHUB_ACTION_PATH");
     expect(run).toContain("run-action.mjs");
+    expect(run).toContain('>> "$GITHUB_STEP_SUMMARY"');
     expect(run).not.toContain("${{ inputs.");
   });
-  it("invokes each check once and appends the same data even when a check fails", async () => {
+  it("emits a single summary for the runner to append even when a check fails", async () => {
     await withTempDir("ctxwise-action-", async (root) => {
       const r = await fixture(root, {
         CTXWISE_DRIFT_LOCKFILE: "base file.json",

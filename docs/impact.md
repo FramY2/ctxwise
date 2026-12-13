@@ -113,8 +113,8 @@ the size of this synthetic edit.
 
 `npm run demo:impact -- --sdk` makes four read-only HTTPS requests for
 public root files from the OpenAI Agents SDK for Python. The [replay
-script](../scripts/replay-impact.mjs) verifies pinned hashes, builds
-temporary snapshots and rejects any mismatch. Add `--json` for structured
+script](../scripts/replay-impact.mjs) enforces pinned lengths and SHA-256
+hashes. The historical comparison runs entirely in memory. Add `--json` for structured
 output. In the SDK report, the revision labels identify the upstream
 documents used for the replay. Only `AGENTS.md` is modeled.
 

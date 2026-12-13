@@ -7,6 +7,36 @@ import { compareMcpManifests } from "../../src/mcp-compare.js";
 const exec = promisify(execFile);
 const root = resolve(import.meta.dirname, "../..");
 describe("published examples", () => {
+  it("rejects oversized or modified SDK data before any replay", async () => {
+    for (const [extra, expected] of [
+      [1, "exceeds pinned size"],
+      [0, "SHA-256 check"],
+    ] as const) {
+      const source = `
+        const sizes = [32384, 34566, 38241, 16627];
+        globalThis.fetch = async () => new Response(new Uint8Array(sizes.shift() + ${extra}).fill(65));
+      `;
+      await expect(
+        exec(
+          process.execPath,
+          [
+            "--import",
+            "tsx",
+            "--import",
+            "data:text/javascript," + encodeURIComponent(source),
+            "scripts/replay-impact.mjs",
+            "--source",
+            "--sdk",
+          ],
+          { cwd: root, timeout: 15000 },
+        ),
+      ).rejects.toMatchObject({
+        code: 1,
+        stderr: expect.stringContaining(expected),
+        stdout: "",
+      });
+    }
+  }, 20000);
   it("replays the nested example offline and reports only the affected scope", async () => {
     const runner = resolve(root, "scripts/replay-impact.mjs");
     const { stdout } = await exec(

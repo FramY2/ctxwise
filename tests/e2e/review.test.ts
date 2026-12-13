@@ -1,5 +1,5 @@
 import { execFile, execFileSync } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, truncate, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -147,6 +147,29 @@ describe("Review commands", { timeout: 40_000 }, () => {
         code: 1,
         stderr: expect.not.stringContaining("invalid-private-test-data"),
       });
+    });
+  });
+  it("rejects oversized, non-file or malformed UTF-8 manifests without disclosing their contents", async () => {
+    await withTempDir("ctxwise-manifests-", async (root) => {
+      await writeFile(join(root, "safe.json"), '{"tools":[]}');
+      await writeFile(join(root, "large.json"), "");
+      await truncate(join(root, "large.json"), 16 * 1024 * 1024 + 1);
+      await writeFile(
+        join(root, "encoding.json"),
+        Buffer.concat([
+          Buffer.from('{"tools":[{"name":"read","description":"private-'),
+          Buffer.from([255]),
+          Buffer.from('"}]}'),
+        ]),
+      );
+      for (const bad of [".", "large.json", "encoding.json"]) {
+        await expect(
+          run(root, "mcp-compare", "safe.json", bad),
+        ).rejects.toMatchObject({
+          code: 1,
+          stderr: expect.stringContaining("Cannot read MCP manifest"),
+        });
+      }
     });
   });
   it("keeps literal env values out of xray, prune and Codex wrapper output", async () => {

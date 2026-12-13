@@ -51,8 +51,18 @@ Edit the generated UTF-8 template outside any tested checkout. Keep the plan has
 - Use `pending` with null metrics until attempted. Record `pass`, `fail`, `timeout`, `budget` or `error` for every attempted row. A failed gate is a failure even if the agent claimed completion. Record infrastructure errors instead of dropping those rows.
 - Enter exact nonnegative integer `inputTokens`, `cachedInputTokens`, `outputTokens` and `elapsedMs`, summed across all turns of the attempt where applicable. Use null for unavailable values. Never substitute a prompt estimate or convert these counts to money. Cache hits are a subset of input and are counted once.
 
+Send a single sanitized UTF-8 JSON document to standard input. The scorer accepts up to 128 KiB, including any byte order mark and trailing whitespace. It rejects file arguments.
+
+On a POSIX shell, redirect the saved sheet.
+
 ```sh
-node benchmarks/maintenance/run.mjs score observations.json
+node benchmarks/maintenance/run.mjs score < observations.json
+```
+
+In PowerShell, pipe the sheet as a single string.
+
+```powershell
+Get-Content -LiteralPath .\observations.json -Encoding utf8 -Raw | node benchmarks/maintenance/run.mjs score
 ```
 
 The scorer emits only a summary, pair outcomes, validated environment metadata and hashes. The observation digest covers the parsed sheet serialized as compact JSON in field order. The scorer cannot independently attest execution, timing or correctness.

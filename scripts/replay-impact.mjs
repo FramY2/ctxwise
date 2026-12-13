@@ -13,7 +13,7 @@ const { values: flags } = parseArgs({
     source: { type: "boolean" },
   },
 });
-const { analyzeImpact, renderImpactText } = await import(
+const { analyzeImpact, analyzeRootGuidance, renderImpactText } = await import(
   flags.source ? "../src/impact.ts" : "../dist/impact.js"
 );
 const sdk = [
@@ -56,82 +56,89 @@ async function fetchFile([revision, size, hash]) {
         response.status +
         ").",
     );
-  const content = Buffer.from(await response.arrayBuffer());
-  assert.equal(content.length, size);
-  assert.equal(createHash("sha256").update(content).digest("hex"), hash);
+  if (!response.body) throw new Error("Missing SDK file body.");
+  const content = Buffer.alloc(size);
+  let length = 0;
+  for await (const chunk of response.body) {
+    if (chunk.length > size - length)
+      throw new Error("SDK file exceeds pinned size.");
+    content.set(chunk, length);
+    length += chunk.length;
+  }
+  assert.equal(length, size);
+  if (createHash("sha256").update(content).digest("hex") !== hash)
+    throw new Error("SDK file failed its SHA-256 check.");
   return content;
 }
-const temp = await mkdtemp(join(tmpdir(), "ctxwise-replay-"));
-const env = Object.fromEntries(
-  Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key)),
-);
-Object.assign(env, {
-  GIT_CONFIG_NOSYSTEM: "1",
-  GIT_CONFIG_GLOBAL: "/dev/null",
-  GIT_AUTHOR_DATE: "2026-01-01T00:00:00Z",
-  GIT_COMMITTER_DATE: "2026-01-01T00:00:00Z",
-  GIT_ALLOW_PROTOCOL: "",
-});
-const git = (...args) =>
-  execFileSync(
-    "git",
-    [
-      "-c",
-      "user.name=Replay",
-      "-c",
-      "user.email=replay@example.invalid",
-      "-c",
-      "core.autocrlf=false",
-      "-c",
-      "core.hooksPath=empty-hooks",
-      ...args,
-    ],
-    { cwd: temp, env, encoding: "utf8", windowsHide: true },
-  ).trim();
-async function snapshot(content, label) {
-  await writeFile(join(temp, "AGENTS.md"), content);
-  git("add", "--all");
-  git("commit", "-qm", label);
-  return git("rev-parse", "HEAD");
-}
-try {
-  git("init", "-q");
-  if (flags.sdk) {
-    const files = await Promise.all(sdk.map(fetchFile));
-    const comparisons = [];
-    for (const i of [0, 2]) {
-      const base = await snapshot(files[i], "Before");
-      const head = await snapshot(files[i + 1], "After");
-      const report = await analyzeImpact({ projectRoot: temp, base, head });
-      const scope = report.scopes[0];
-      assert.equal(report.coverage, "complete");
-      assert.deepEqual(
-        [scope.before.omittedBytes, scope.after.omittedBytes],
-        i === 0 ? [0, 1798] : [5473, 0],
-      );
-      assert.equal(report.hasRegressions, i === 0);
-      assert.equal(report.hasFixes, i === 2);
-      const doc = (i === 0 ? scope.after : scope.before).documents[0];
-      assert.equal(doc.firstOmittedLine, i === 0 ? 296 : 185);
-      // Map the local replay commits back to the exact upstream document revisions.
-      comparisons.push({ ...report, base: sdk[i][0], head: sdk[i + 1][0] });
-    }
-    const source = "openai/openai-agents-python";
-    if (flags.json)
-      console.log(
-        JSON.stringify(
-          { source, scope: "AGENTS.md only", comparisons },
-          null,
-          2,
-        ),
-      );
-    else
-      console.log(
-        source +
-          " · verified replay of root AGENTS.md only\n\n" +
-          comparisons.map(renderImpactText).join("\n"),
-      );
-  } else {
+if (flags.sdk) {
+  const files = await Promise.all(sdk.map(fetchFile));
+  const comparisons = [];
+  for (const i of [0, 2]) {
+    const report = analyzeRootGuidance({
+      base: sdk[i][0],
+      head: sdk[i + 1][0],
+      before: files[i],
+      after: files[i + 1],
+    });
+    const scope = report.scopes[0];
+    assert.equal(report.coverage, "complete");
+    assert.deepEqual(
+      [scope.before.omittedBytes, scope.after.omittedBytes],
+      i === 0 ? [0, 1798] : [5473, 0],
+    );
+    assert.equal(report.hasRegressions, i === 0);
+    assert.equal(report.hasFixes, i === 2);
+    const doc = (i === 0 ? scope.after : scope.before).documents[0];
+    assert.equal(doc.firstOmittedLine, i === 0 ? 296 : 185);
+    comparisons.push(report);
+  }
+  const source = "openai/openai-agents-python";
+  if (flags.json)
+    console.log(
+      JSON.stringify({ source, scope: "AGENTS.md only", comparisons }, null, 2),
+    );
+  else
+    console.log(
+      source +
+        " · verified replay of root AGENTS.md only\n\n" +
+        comparisons.map(renderImpactText).join("\n"),
+    );
+} else {
+  const temp = await mkdtemp(join(tmpdir(), "ctxwise-replay-"));
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key)),
+  );
+  Object.assign(env, {
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_AUTHOR_DATE: "2026-01-01T00:00:00Z",
+    GIT_COMMITTER_DATE: "2026-01-01T00:00:00Z",
+    GIT_ALLOW_PROTOCOL: "",
+  });
+  const git = (...args) =>
+    execFileSync(
+      "git",
+      [
+        "-c",
+        "user.name=Replay",
+        "-c",
+        "user.email=replay@example.invalid",
+        "-c",
+        "core.autocrlf=false",
+        "-c",
+        "core.hooksPath=empty-hooks",
+        ...args,
+      ],
+      { cwd: temp, env, encoding: "utf8", windowsHide: true },
+    ).trim();
+  async function snapshot(content, label) {
+    await writeFile(join(temp, "AGENTS.md"), content);
+    git("add", "--all");
+    git("commit", "-qm", label);
+    return git("rev-parse", "HEAD");
+  }
+  try {
+    git("init", "-q");
     for (const [name, bytes] of [
       ["billing", 1536],
       ["search", 900],
@@ -155,8 +162,8 @@ try {
         "Synthetic monorepo · only the root file changed\n\n" +
           renderImpactText(report),
       );
+  } finally {
+    // Only remove this run's private, uniquely created fixture.
+    await rm(temp, { recursive: true, force: true, maxRetries: 3 });
   }
-} finally {
-  // Only remove this run's private, uniquely created fixture.
-  await rm(temp, { recursive: true, force: true, maxRetries: 3 });
 }
