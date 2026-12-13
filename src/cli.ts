@@ -40,6 +40,7 @@ import {
 } from "./budget-agents.js";
 import { loadPriceCatalog } from "./catalog.js";
 import { resolveCodexInvocation } from "./codex-command.js";
+import { localHomePath } from "./codex-home.js";
 import { renderCodexDoctorReport, runCodexDoctor } from "./codex-doctor.js";
 import { renderContextMap } from "./context-map.js";
 import {
@@ -105,7 +106,7 @@ function collect(value: string, previous: string[]): string[] {
 }
 
 function codexHome(value?: string): string {
-  return expandHomePath(
+  return localHomePath(
     value ?? process.env.CODEX_HOME ?? join(homedir(), ".codex"),
   );
 }

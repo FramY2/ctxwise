@@ -1,8 +1,10 @@
 import { constants } from "node:fs";
 import { mkdir, open, symlink, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join, parse, relative } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { auditCodexSurface } from "../../src/audit.js";
+import { localHomePath } from "../../src/codex-home.js";
 import { withTempDir } from "../support/temp.js";
 
 vi.mock("node:fs/promises", async (importOriginal) => {
@@ -11,6 +13,20 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 });
 
 describe("Codex audit directory boundaries", () => {
+  it("expands the user shortcut and recognizes ordinary local volumes without accessing them", () => {
+    const user = localHomePath(homedir());
+    expect(localHomePath("~")).toBe(user);
+    for (const prefix of ["~/", "~\\"])
+      expect(localHomePath(prefix + "settings")).toBe(join(user, "settings"));
+    if (process.platform === "win32") {
+      expect(localHomePath("a:\\Local Config\\Codex")).toBe(
+        "A:\\Local Config\\Codex",
+      );
+      for (const name of ["COM1", "nul.txt", "folder.", "trailing ", "aux"]) {
+        expect(() => localHomePath(join(user, name))).toThrow(/Codex home/);
+      }
+    }
+  });
   it("rejects ambiguous home names and volume roots before any discovery", async () => {
     await withTempDir("ctxwise-audit-invalid-", async (projectRoot) => {
       for (const codexHome of [

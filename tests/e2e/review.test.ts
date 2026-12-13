@@ -24,6 +24,38 @@ function run(cwd: string, ...args: string[]) {
   });
 }
 describe("Review commands", { timeout: 40_000 }, () => {
+  it("validates the original Codex home before expansion and honors an explicit local override", async () => {
+    await withTempDir("ctxwise-env-home-", async (cwd) => {
+      const options = {
+        cwd,
+        timeout: 15_000,
+        windowsHide: true,
+        env: {
+          ...process.env,
+          CODEX_HOME: "  ",
+          CLAUDE_CONFIG_DIR: join(cwd, "claude"),
+        },
+      };
+      const args = [tsx, cli, "audit", "--project", ".", "--json"];
+      await expect(exec(process.execPath, args, options)).rejects.toMatchObject(
+        {
+          code: 1,
+          stderr: expect.stringContaining("Codex home must be"),
+        },
+      );
+      await mkdir(join(cwd, "selected"));
+      await writeFile(
+        join(cwd, "selected", "config.toml"),
+        "[mcp_servers.expected]\n",
+      );
+      const report = await exec(
+        process.execPath,
+        [...args, "--codex-home", "./selected"],
+        options,
+      );
+      expect(JSON.parse(report.stdout).mcpServers).toEqual(["expected"]);
+    });
+  });
   it("allows a pipeline reader to close early without hiding other output failures", async () => {
     const simulate = (code: string) =>
       exec(
