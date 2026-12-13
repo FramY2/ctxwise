@@ -5,19 +5,23 @@ no server, database, background daemon, telemetry pipeline, or model dependency.
 
 ## Modules
 
-| Module           | Responsibility                                                                  |
-| ---------------- | ------------------------------------------------------------------------------- |
-| `guidance.ts`    | Resolve project scope and mirror Codex hierarchical instruction discovery       |
-| `audit.ts`       | Inventory context-bearing Codex surfaces and report metadata-only findings      |
-| `context-map.ts` | Render bounded, injection-safe Mermaid from audit metadata                      |
-| `drift.ts`       | Validate and compare redacted capability locks with deterministic change output |
-| `xray.ts`        | Reduce model-visible prompt JSON to role/size statistics without returning text |
-| `profile.ts`     | Validate strict YAML and emit deterministic native Codex TOML                   |
-| `events.ts`      | Parse `codex exec --json` and trust usage only from `turn.completed`            |
-| `app-server.ts`  | Perform a bounded local JSON-RPC account/quota read                             |
-| `receipt.ts`     | Apply cost semantics and render a post-turn footer                              |
-| `lockfile.ts`    | Redact, hash, and serialize the capability surface                              |
-| `runner.ts`      | Spawn Codex and the opt-in prompt debugger with argument arrays and no shell    |
+| Module           | Responsibility                                                                             |
+| ---------------- | ------------------------------------------------------------------------------------------ |
+| `guidance.ts`    | Resolve project scope and mirror Codex hierarchical instruction discovery                  |
+| `impact.ts`      | Compare selected guidance, inherited byte budgets and omissions across committed revisions |
+| `impact-git.ts`  | Read bounded local Git objects without modifying the checkout                              |
+| `mcp-compare.ts` | Compare two complete tool inventories and enforce required names                           |
+| `mcp-xray.ts`    | Discover declarations, label probe coverage and preview MCP Diet configuration             |
+| `audit.ts`       | Inventory context-bearing Codex surfaces and report metadata-only findings                 |
+| `context-map.ts` | Render bounded, injection-safe Mermaid from audit metadata                                 |
+| `drift.ts`       | Validate and compare redacted capability locks with deterministic change output            |
+| `xray.ts`        | Reduce model-visible prompt JSON to role/size statistics without returning text            |
+| `profile.ts`     | Validate strict YAML and emit deterministic native Codex TOML                              |
+| `events.ts`      | Parse `codex exec --json` and trust usage only from `turn.completed`                       |
+| `app-server.ts`  | Perform a bounded local JSON-RPC account/quota read                                        |
+| `receipt.ts`     | Apply cost semantics and render a post-turn footer                                         |
+| `lockfile.ts`    | Redact, hash, and serialize the capability surface                                         |
+| `runner.ts`      | Spawn Codex and the opt-in prompt debugger with argument arrays and no shell               |
 
 ## Trust boundaries
 

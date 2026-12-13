@@ -3,12 +3,43 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>
-      CtxWise — Interactive AI Context Firewall &amp; MCP Token Tax Calculator
-    </title>
+    <title>CtxWise | Codex guidance and MCP catalog estimator</title>
     <meta
       name="description"
-      content="Calculate your per-turn MCP schema token tax, 50-turn session cost across Claude Opus 4.7 / Sonnet 4.6 / GPT-6.1-Sol / GPT-6-Luna, Codex 32 KiB truncation status, and leaked secrets entirely in your browser."
+      content="Estimate guidance and MCP catalog size, check Codex root instructions, and review possible secrets locally. Explore changes with Context Impact."
+    />
+    <link rel="canonical" href="https://framy2.github.io/ctxwise/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="CtxWise" />
+    <meta
+      property="og:title"
+      content="CtxWise | Review Codex instructions and MCP catalogs"
+    />
+    <meta
+      property="og:description"
+      content="Explore context changes, estimate catalog size and check for potential secrets in your browser."
+    />
+    <meta property="og:url" content="https://framy2.github.io/ctxwise/" />
+    <meta
+      property="og:image"
+      content="https://raw.githubusercontent.com/FramY2/ctxwise/main/assets/brand/ctxwise-social-preview.png"
+    />
+    <meta
+      property="og:image:alt"
+      content="CtxWise developer tools for reviewing AI coding context"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta
+      name="twitter:title"
+      content="CtxWise | Guidance and MCP catalog estimates"
+    />
+    <meta
+      name="twitter:description"
+      content="Review Codex guidance, MCP declarations and possible credentials locally."
+    />
+    <meta
+      name="twitter:image"
+      content="https://raw.githubusercontent.com/FramY2/ctxwise/main/assets/brand/ctxwise-social-preview.png"
     />
     <style>
       :root {
@@ -136,6 +167,8 @@
         }
       }
       .card {
+        min-width: 0;
+        overflow-wrap: anywhere;
         background: rgba(17, 24, 39, 0.92);
         border: 1px solid var(--border);
         border-radius: 0.85rem;
@@ -143,6 +176,8 @@
         box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
       }
       .card h2 {
+        gap: 0.6rem;
+        flex-wrap: wrap;
         margin: 0 0 0.5rem;
         font-size: 1.2rem;
         display: flex;
@@ -211,10 +246,44 @@
         letter-spacing: 0.04em;
       }
       .metric-val {
-        font-size: 1.45rem;
+        font-size: clamp(1.05rem, 1.48vw, 1.32rem);
         font-weight: 700;
         font-family: var(--mono);
         margin-top: 0.15rem;
+      }
+      .fine-print,
+      details {
+        font-size: 0.85rem;
+        color: var(--muted);
+      }
+      summary {
+        color: var(--cyan);
+        cursor: pointer;
+        font-weight: 600;
+      }
+      details {
+        overflow-x: auto;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      @media (max-width: 560px) {
+        .container {
+          padding: 0.75rem;
+        }
+        .card {
+          padding: 0.9rem;
+        }
+        .metrics-grid {
+          grid-template-columns: 1fr;
+        }
+        .metric-val {
+          font-size: 1.18rem;
+        }
+        .autofix-block-head {
+          flex-wrap: wrap;
+        }
       }
       .progress-wrap {
         margin: 0.85rem 0 1.1rem;
@@ -275,7 +344,9 @@
         color: #fde68a;
       }
       .autofix-panel {
-        margin-top: 0.95rem;
+        grid-column: 1 / -1;
+        min-width: 0;
+        overflow-wrap: anywhere;
         padding: 0.95rem 1rem;
         border-radius: 0.65rem;
         border: 1px solid rgba(45, 226, 230, 0.35);
@@ -304,6 +375,12 @@
       }
       .autofix-block {
         margin-top: 0.7rem;
+        min-width: 0;
+      }
+      .preview-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 410px), 1fr));
+        gap: 1.25rem;
       }
       .autofix-block-head {
         display: flex;
@@ -379,23 +456,21 @@
     <div class="container">
       <header>
         <div class="badge-row">
-          <span class="pill">🛡️ @framy2/ctxwise v1.6.0</span>
-          <span class="pill cyan">⚡ @framy2/mcp-diet v0.2.0</span>
+          <span class="pill">🛡️ @framy2/ctxwise v2.0.0 preview</span>
+          <span class="pill cyan">⚡ @framy2/mcp-diet v0.3.1</span>
           <span class="pill">🔌 @framy2/agent-wire-tap v0.3.0</span>
           <span class="pill cyan">100% Client-Side · Zero Telemetry</span>
         </div>
-        <h1>AI Context Firewall &amp; MCP Token Tax Calculator</h1>
+        <h1>CtxWise · Guidance &amp; MCP catalog estimates</h1>
         <p class="subtitle">
-          Paste your <code>CLAUDE.md</code> / <code>AGENTS.md</code> and
-          <code>.mcp.json</code> (or pick a realistic preset below) to measure
-          per-turn startup token overhead, 50-turn session costs across
-          <strong>Claude Opus 4.7</strong>, <strong>Sonnet 4.6</strong>,
-          <strong>GPT-6.1-Sol</strong> &amp; <strong>GPT-6-Luna</strong>, OpenAI
-          Codex <code>32 KiB</code> truncation risk, and leaked secrets.
+          Start with a preset or paste sanitized instructions and MCP
+          configuration. Check the size of your Codex guidance and look for
+          potential secrets in your browser.
         </p>
         <div class="cta-row">
-          <a class="btn primary" href="https://github.com/FramY2/ctxwise"
-            >⭐ Star FramY2/ctxwise</a
+          <a class="btn primary" href="./impact.html">Explore Context Impact</a>
+          <a class="btn" href="https://github.com/FramY2/ctxwise"
+            >View CtxWise on GitHub</a
           >
           <a class="btn" href="https://github.com/FramY2/mcp-diet"
             >🌳 Explore mcp-diet Proxy</a
@@ -415,7 +490,7 @@
             <span>1. Workspace Context Input</span>
             <span
               style="font-size: 0.78rem; color: var(--muted); font-weight: 400"
-              >Runs 100% locally in your browser</span
+              >Local analysis · use sanitized examples</span
             >
           </h2>
           <div class="preset-bar">
@@ -443,33 +518,43 @@
           </div>
 
           <label class="field-label" for="guidanceInput"
-            >CLAUDE.md / AGENTS.md / .cursorrules Content</label
+            >Guidance file · AGENTS.override.md, AGENTS.md or CLAUDE.md</label
           >
-          <textarea id="guidanceInput" oninput="recalculate()"></textarea>
+          <textarea
+            id="guidanceInput"
+            spellcheck="false"
+            autocomplete="off"
+            oninput="recalculate()"
+          ></textarea>
 
           <label class="field-label" for="mcpInput"
-            >.mcp.json / .vscode/mcp.json / .claude/settings.json Content</label
+            >MCP JSON, VS Code JSONC or Codex config.toml</label
           >
-          <textarea id="mcpInput" oninput="recalculate()"></textarea>
+          <textarea
+            id="mcpInput"
+            spellcheck="false"
+            autocomplete="off"
+            oninput="recalculate()"
+          ></textarea>
         </div>
 
         <div class="card">
           <h2>
-            <span>2. Live Token Tax &amp; Security Audit</span>
+            <span>2. Estimates &amp; security checks</span>
             <span id="gradeBadge" class="pill">Grade A</span>
           </h2>
 
           <div class="metrics-grid">
             <div class="metric-box">
-              <div class="metric-label">Per-Turn Startup Tax</div>
+              <div class="metric-label">Guidance + tool catalog</div>
               <div class="metric-val" id="perTurnTokens">0 tok</div>
             </div>
             <div class="metric-box">
-              <div class="metric-label">50-Turn Session Overhead</div>
+              <div class="metric-label">50 turns · hypothetical</div>
               <div class="metric-val" id="sessionTokens">0 tok</div>
             </div>
             <div class="metric-box">
-              <div class="metric-label">Active MCP Servers / Tools</div>
+              <div class="metric-label">Declared servers / est. tools</div>
               <div class="metric-val" id="mcpStats">0 srv · 0 tools</div>
             </div>
             <div class="metric-box">
@@ -478,6 +563,12 @@
             </div>
           </div>
 
+          <p class="fine-print">
+            Heuristic estimates use one token per four guidance bytes and sample
+            tool catalogs or supplied estimates. The hypothetical 50-turn
+            scenario assumes all guidance and tools load on every turn with no
+            caching. Actual usage is unknown.
+          </p>
           <div class="progress-wrap">
             <div
               style="
@@ -488,8 +579,7 @@
               "
             >
               <span
-                ><strong>OpenAI Codex 32 KiB (32,768 B)</strong> Guidance
-                Cap</span
+                ><strong>Codex default 32 KiB</strong> · pasted guidance</span
               >
               <span id="codexCapLabel" style="font-family: var(--mono)"
                 >0 / 32,768 B (0%)</span
@@ -500,45 +590,56 @@
             </div>
           </div>
 
-          <table>
-            <thead>
-              <tr>
-                <th>Model Profile (2026 API Pricing)</th>
-                <th class="num">Input $/1M</th>
-                <th class="num">Per-Turn Tax</th>
-                <th class="num">50-Turn Session Tax</th>
-              </tr>
-            </thead>
-            <tbody id="costTableBody"></tbody>
-          </table>
+          <details>
+            <summary>Optional API equivalent in USD</summary>
+            <p>
+              Illustrative input rates from a 2026-11-11 snapshot. This scenario
+              assumes the entire catalog loads each time. It excludes output,
+              caching and subscription credits. The calculator makes no API
+              calls and creates no charge.
+            </p>
+            <table>
+              <thead>
+                <tr>
+                  <th>Illustrative profile</th>
+                  <th class="num">Input $/1M</th>
+                  <th class="num">One load</th>
+                  <th class="num">50 loads</th>
+                </tr>
+              </thead>
+              <tbody id="costTableBody"></tbody>
+            </table>
+          </details>
 
           <div id="shieldAlert" class="alert-box ok"></div>
+        </div>
 
-          <div id="autoFixPanel" class="autofix-panel" style="display: none">
-            <div class="autofix-header">
-              <div>
-                <strong
-                  >Auto-Fix: @framy2/mcp-diet Wrapper &amp; agent-wire-tap CI
-                  Command</strong
-                >
-                <div id="autoFixSummary" class="autofix-summary"></div>
-              </div>
-              <label class="autofix-toggle">
-                <input
-                  type="checkbox"
-                  id="autoFixReadOnly"
-                  onchange="recalculate()"
-                />
-                <code>--read-only</code>
-              </label>
+        <div id="autoFixPanel" class="autofix-panel" style="display: none">
+          <div class="autofix-header">
+            <div>
+              <strong>Review a wrapper and try offline replay</strong>
+              <p class="fine-print">
+                Partial preview only. Merge reviewed entries individually.
+                Environment values become references. Unsupported commands,
+                remote servers and existing wrappers are omitted.
+              </p>
+              <div id="autoFixSummary" class="autofix-summary"></div>
             </div>
+            <label class="autofix-toggle">
+              <input
+                type="checkbox"
+                id="autoFixReadOnly"
+                onchange="recalculate()"
+              />
+              <code>--read-only</code>
+            </label>
+          </div>
 
+          <div class="preview-grid">
             <div class="autofix-block">
               <div class="autofix-block-head">
                 <span
-                  >(a) Wrapped
-                  <code>.mcp.json</code>
-                  (<code>@framy2/mcp-diet@0.2.0</code>)</span
+                  >(a) JSON preview (<code>@framy2/mcp-diet@0.3.1</code>)</span
                 >
                 <button
                   id="copyAutoFixMcpBtn"
@@ -546,7 +647,7 @@
                   type="button"
                   onclick="copyAutoFix('mcp', this)"
                 >
-                  Copy .mcp.json
+                  Copy preview
                 </button>
               </div>
               <pre class="autofix-code"><code id="autoFixMcpCode"></code></pre>
@@ -554,10 +655,7 @@
 
             <div class="autofix-block">
               <div class="autofix-block-head">
-                <span
-                  >(b) <code>agent-wire-tap</code> CI Prefix &amp; Cache
-                  Contract Command</span
-                >
+                <span>(b) Check tool order offline</span>
                 <button
                   id="copyAutoFixTapBtn"
                   class="copy-btn"
@@ -567,6 +665,10 @@
                   Copy CI Command
                 </button>
               </div>
+              <p class="fine-print">
+                Save the <a href="#synthetic-replay">synthetic trace</a>, then
+                run this command in the same folder.
+              </p>
               <pre
                 class="autofix-code"
               ><code id="autoFixWireTapCode"></code></pre>
@@ -579,24 +681,22 @@
         <h2
           style="text-align: center; font-size: 1.55rem; margin-bottom: 0.35rem"
         >
-          🧩 The Complete Local-First AI Context Ecosystem
+          Three tools for local review
         </h2>
         <p style="text-align: center; color: var(--muted); margin-top: 0">
-          Static audit, runtime stdio MCP proxy, and zero-cost wire verification
-          — built to work together.
+          Inspect a configuration, filter tool output or replay a saved request.
         </p>
 
         <div class="eco-grid">
           <div class="card">
             <h2>
               <a href="https://github.com/FramY2/ctxwise">@framy2/ctxwise</a>
-              <span class="pill">v1.6.0</span>
+              <span class="pill">v2.0.0 preview</span>
             </h2>
             <p style="color: var(--muted); font-size: 0.9rem">
-              Static AI Context Firewall, MCP Schema Tree-Shaker
-              (<code>mcp-xray</code>), fail-closed
-              <code>drift --policy</code> &amp; <code>lock --all-agents</code>,
-              cross-agent sync, and SARIF 2.1.0 Secret Shield.
+              Review nested Codex instructions, detect changes in tool
+              availability and check agent configuration. Try these read-only
+              commands in a trusted repository.
             </p>
             <div class="cmd-snippet">
               <code>npx @framy2/ctxwise shield --fail-on-risk</code>
@@ -611,11 +711,11 @@
               </button>
             </div>
             <div class="cmd-snippet">
-              <code>npx @framy2/ctxwise lock --all-agents</code>
+              <code>npx @framy2/ctxwise codex-doctor</code>
               <button
                 class="copy-btn"
                 type="button"
-                onclick="copyCmd('npx @framy2/ctxwise lock --all-agents', this)"
+                onclick="copyCmd('npx @framy2/ctxwise codex-doctor', this)"
               >
                 Copy
               </button>
@@ -625,7 +725,7 @@
           <div class="card">
             <h2>
               <a href="https://github.com/FramY2/mcp-diet">@framy2/mcp-diet</a>
-              <span class="pill cyan">v0.2.0</span>
+              <span class="pill cyan">v0.3.1</span>
             </h2>
             <p style="color: var(--muted); font-size: 0.9rem">
               Zero-dependency stdio MCP proxy: deterministic
@@ -636,19 +736,11 @@
               >), and live secret redaction.
             </p>
             <div class="cmd-snippet">
-              <code
-                >npx -y @framy2/mcp-diet@0.2.0 --max-desc 160 --max-result-kb
-                512 --redact-secrets -- ...</code
-              >
+              <code>npx @framy2/mcp-diet@0.3.1 --help</code>
               <button
                 class="copy-btn"
                 type="button"
-                onclick="
-                  copyCmd(
-                    'npx -y @framy2/mcp-diet@0.2.0 --max-desc 160 --max-result-kb 512 --redact-secrets -- npx -y @modelcontextprotocol/server-github@2025.4.8',
-                    this,
-                  )
-                "
+                onclick="copyCmd('npx @framy2/mcp-diet@0.3.1 --help', this)"
               >
                 Copy
               </button>
@@ -663,26 +755,26 @@
               <span class="pill">v0.3.0</span>
             </h2>
             <p style="color: var(--muted); font-size: 0.9rem">
-              Zero-cost local loopback HTTP interceptor,
-              <code>--passthrough</code> proxy &amp; offline
-              <code>--replay</code> CI contract verifier. Checks sorted tools,
-              <code>cache_control</code> breakpoint coverage, and prefix drift
-              with <strong>$0.00 mock mode</strong>.
+              Replay a synthetic request to check tool ordering without
+              contacting a model. The first use of <code>npx</code> may download
+              the package. Live <code>--passthrough</code> forwards real
+              requests and can incur charges.
             </p>
+            <a
+              id="synthetic-replay"
+              download="synthetic-trace.jsonl"
+              href="data:application/x-ndjson;charset=utf-8,%7B%22method%22%3A%22POST%22%2C%22url%22%3A%22%2Fv1%2Fresponses%22%2C%22rawBody%22%3A%22%7B%5C%22model%5C%22%3A%5C%22synthetic%5C%22%2C%5C%22input%5C%22%3A%5C%22Demo%20only%5C%22%2C%5C%22tools%5C%22%3A%5B%7B%5C%22type%5C%22%3A%5C%22function%5C%22%2C%5C%22name%5C%22%3A%5C%22list_files%5C%22%7D%2C%7B%5C%22type%5C%22%3A%5C%22function%5C%22%2C%5C%22name%5C%22%3A%5C%22read_file%5C%22%7D%5D%7D%22%7D%0A"
+              >Download synthetic trace</a
+            >
             <div class="cmd-snippet">
               <code
-                >npx @framy2/agent-wire-tap@0.3.0 --passthrough
-                --assert-tools-sorted -- ...</code
+                >npx @framy2/agent-wire-tap@0.3.0 --replay synthetic-trace.jsonl
+                --assert-tools-sorted</code
               >
               <button
                 class="copy-btn"
                 type="button"
-                onclick="
-                  copyCmd(
-                    'npx @framy2/agent-wire-tap@0.3.0 --passthrough --assert-tools-sorted --assert-cache-breakpoint-covers-tools --assert-no-prefix-divergence -- claude -p &quot;healthcheck&quot;',
-                    this,
-                  )
-                "
+                onclick="copyCmd(WIRE_TAP_CI_CMD, this)"
               >
                 Copy
               </button>
@@ -716,7 +808,7 @@ Follow strict TypeScript conventions (NodeNext, strict: true, exactOptionalPrope
               mcpServers: {
                 github: {
                   command: "npx",
-                  args: ["-y", "@modelcontextprotocol/server-github"],
+                  args: ["-y", "@modelcontextprotocol/server-github@2025.4.8"],
                   estimatedTools: 26,
                   estimatedSchemaTokens: 9400,
                 },
@@ -778,7 +870,7 @@ OPENAI_API_KEY="sk-proj-example_placeholder_key_0000000000"
                   command: "npx",
                   args: [
                     "-y",
-                    "@framy2/mcp-diet@0.2.0",
+                    "@framy2/mcp-diet@0.3.1",
                     "--read-only",
                     "--max-desc",
                     "160",
@@ -802,7 +894,7 @@ OPENAI_API_KEY="sk-proj-example_placeholder_key_0000000000"
       };
 
       const WIRE_TAP_CI_CMD =
-        'npx @framy2/agent-wire-tap@0.3.0 --passthrough --assert-tools-sorted --assert-cache-breakpoint-covers-tools --assert-no-prefix-divergence -- claude -p "healthcheck"';
+        "npx @framy2/agent-wire-tap@0.3.0 --replay synthetic-trace.jsonl --assert-tools-sorted";
       let latestWrappedMcpJson = "";
 
       function escapeHtml(value) {
@@ -863,7 +955,7 @@ OPENAI_API_KEY="sk-proj-example_placeholder_key_0000000000"
         }
       }
 
-      // Verified list prices (USD per 1M input tokens), CtxWise catalog 2026-11-11.
+      // Illustrative rates retained for the historical scenario, USD per 1M input tokens.
       const MODELS = [
         { name: "Claude Opus 4.7", inputPerM: 5.0 },
         { name: "Claude Opus 5.5", inputPerM: 4.0 },
@@ -1233,92 +1325,113 @@ OPENAI_API_KEY="sk-proj-example_placeholder_key_0000000000"
         return false;
       }
 
+      // Only reconstruct supported launch forms. Never copy a whole entry:
+      // URLs, headers, cwd, positional secrets and opaque flags stay out.
+      function safeLauncher(command, args) {
+        if (!Array.isArray(args) || args.some((a) => typeof a !== "string"))
+          return false;
+        if (detectRealSecrets(JSON.stringify(args)).length) return false;
+        if (["node", "python", "python3"].includes(command)) {
+          return (
+            args.length === 1 &&
+            /^(?:\.\/)?(?:[\w.-]+\/)*[\w.-]+\.(?:js|mjs|cjs|py)$/.test(args[0])
+          );
+        }
+        if (command === "npx") {
+          const index = ["-y", "--yes"].includes(args[0]) ? 1 : 0;
+          const pkg = args[index] || "";
+          const trailing = args.slice(index + 1);
+          return (
+            /^(?:@[a-z0-9._-]+\/)?[a-z0-9_][a-z0-9._-]*@\d+\.\d+\.\d+$/i.test(
+              pkg,
+            ) &&
+            (trailing.length === 0 ||
+              (trailing.length === 1 && trailing[0] === "."))
+          );
+        }
+        return false;
+      }
+
       function buildAutoFixMcpJson(containerKey, servers, readOnly) {
         const fixedEntries = new Map();
-        let wrappedCount = 0;
-        let alreadyWrappedCount = 0;
-        let httpSkippedCount = 0;
-        let hasActiveServers = false;
-
-        for (const name of Object.keys(servers)) {
-          const srv = servers[name];
-          if (!srv || typeof srv !== "object" || Array.isArray(srv)) continue;
-          if (srv.disabled === true || srv.enabled === false) continue;
-          hasActiveServers = true;
-
-          if (typeof srv.command === "string" && srv.command.trim()) {
-            const cleanArgs = Array.isArray(srv.args)
-              ? srv.args.filter((a) => typeof a === "string")
-              : [];
-            if (isMcpDietWrappedEntry(srv.command, cleanArgs)) {
-              alreadyWrappedCount += 1;
-              const kept = {};
-              if (typeof srv.type === "string") kept.type = srv.type;
-              kept.command = srv.command;
-              if (cleanArgs.length > 0) kept.args = cleanArgs;
-              if (
-                srv.env &&
-                typeof srv.env === "object" &&
-                !Array.isArray(srv.env)
-              ) {
-                kept.env = srv.env;
-              }
-              if (typeof srv.cwd === "string" && srv.cwd) kept.cwd = srv.cwd;
-              fixedEntries.set(name, kept);
-            } else {
-              wrappedCount += 1;
-              const dietArgs = [
-                "-y",
-                "@framy2/mcp-diet@0.2.0",
-                "--max-desc",
-                "160",
-                "--max-result-kb",
-                "512",
-                "--redact-secrets",
-              ];
-              if (readOnly) dietArgs.push("--read-only");
-              dietArgs.push("--", srv.command.trim(), ...cleanArgs);
-
-              const wrapped = {};
-              if (containerKey === "servers") wrapped.type = "stdio";
-              wrapped.command = "npx";
-              wrapped.args = dietArgs;
-              if (
-                srv.env &&
-                typeof srv.env === "object" &&
-                !Array.isArray(srv.env)
-              ) {
-                wrapped.env = srv.env;
-              }
-              if (typeof srv.cwd === "string" && srv.cwd) wrapped.cwd = srv.cwd;
-              fixedEntries.set(name, wrapped);
-            }
-          } else if (typeof srv.url === "string" && srv.url.trim()) {
-            httpSkippedCount += 1;
-            const keptHttp = {};
-            if (typeof srv.type === "string") keptHttp.type = srv.type;
-            keptHttp.url = srv.url;
-            if (
-              srv.headers &&
-              typeof srv.headers === "object" &&
-              !Array.isArray(srv.headers)
-            ) {
-              keptHttp.headers = srv.headers;
-            }
-            fixedEntries.set(name, keptHttp);
+        let skipped = 0;
+        for (const [name, srv] of Object.entries(servers)) {
+          if (
+            !srv ||
+            typeof srv !== "object" ||
+            srv.disabled === true ||
+            srv.enabled === false
+          )
+            continue;
+          const keys = Object.keys(srv.env ?? {});
+          if (
+            !/^[a-z0-9_][a-z0-9._-]{0,127}$/i.test(name) ||
+            detectRealSecrets(name).length ||
+            srv.url ||
+            srv.headers ||
+            srv.cwd ||
+            !safeLauncher(srv.command, srv.args) ||
+            isMcpDietWrappedEntry(srv.command, srv.args) ||
+            (srv.env &&
+              (typeof srv.env !== "object" || Array.isArray(srv.env))) ||
+            keys.some(
+              (key) =>
+                !/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) ||
+                detectRealSecrets(key).length,
+            )
+          ) {
+            skipped++;
+            continue;
           }
+          const args = [
+            "-y",
+            "@framy2/mcp-diet@0.3.1",
+            "--max-desc",
+            "160",
+            "--max-result-kb",
+            "512",
+            "--redact-secrets",
+          ];
+          if (readOnly) args.push("--read-only");
+          args.push("--", srv.command, ...srv.args);
+          const wrapped = { command: "npx", args };
+          if (containerKey === "servers") wrapped.type = "stdio";
+          if (keys.length) {
+            wrapped.env = Object.fromEntries(
+              keys.map((key) => {
+                const reference =
+                  typeof srv.env[key] === "string" &&
+                  /^\$\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)\}$/.exec(
+                    srv.env[key],
+                  );
+                const variable =
+                  reference && !detectRealSecrets(reference[1]).length
+                    ? reference[1]
+                    : key;
+                return [
+                  key,
+                  "$" +
+                    "{" +
+                    (containerKey === "servers" ? "env:" : "") +
+                    variable +
+                    "}",
+                ];
+              }),
+            );
+          }
+          fixedEntries.set(name, wrapped);
         }
-
-        if (!hasActiveServers) {
-          return null;
-        }
-        const out = {};
-        out[containerKey] = Object.fromEntries(fixedEntries);
+        if (!fixedEntries.size && !skipped) return null;
         return {
-          json: JSON.stringify(out, null, 2) + "\n",
-          wrappedCount,
-          alreadyWrappedCount,
-          httpSkippedCount,
+          json: fixedEntries.size
+            ? JSON.stringify(
+                { [containerKey]: Object.fromEntries(fixedEntries) },
+                null,
+                2,
+              ) + "\n"
+            : "",
+          wrappedCount: fixedEntries.size,
+          skipped,
         };
       }
 
@@ -1341,54 +1454,27 @@ OPENAI_API_KEY="sk-proj-example_placeholder_key_0000000000"
         "$comment",
       ];
 
+      // Only server identity and launcher fields inform these illustrative
+      // catalog sizes. Credentials and wrapper flags do not predict savings.
       function estimateServerHeuristic(key, srv) {
-        if (
-          Number(srv?.estimatedTools) > 0 &&
-          Number(srv?.estimatedSchemaTokens) > 0
-        ) {
-          return {
-            tools: Number(srv.estimatedTools),
-            tokens: Number(srv.estimatedSchemaTokens),
-          };
-        }
-        const rawSpec = JSON.stringify({ key, srv }).toLowerCase();
-        let tools = Number(srv?.estimatedTools) || 12;
-        let tokens = Number(srv?.estimatedSchemaTokens) || 0;
-        if (!srv?.estimatedTools) {
-          if (rawSpec.includes("github")) {
-            tools = 26;
-            tokens = 9400;
-          } else if (
-            rawSpec.includes("playwright") ||
-            rawSpec.includes("puppeteer")
-          ) {
-            tools = 22;
-            tokens = 7600;
-          } else if (
-            rawSpec.includes("postgres") ||
-            rawSpec.includes("sqlite")
-          ) {
-            tools = 14;
-            tokens = 4800;
-          } else if (rawSpec.includes("filesystem")) {
-            tools = 11;
-            tokens = 2900;
-          } else {
-            tools = 12;
-            tokens = 3120;
-          }
-        } else if (!tokens) {
-          tokens = tools * 260;
-        }
-        if (rawSpec.includes("mcp-diet") && !srv?.estimatedSchemaTokens) {
-          if (rawSpec.includes("--read-only") || rawSpec.includes("--allow")) {
-            tools = Math.max(2, Math.ceil(tools * 0.25));
-            tokens = Math.ceil(tokens * 0.22);
-          }
-          if (rawSpec.includes("--max-desc")) {
-            tokens = Math.ceil(tokens * 0.65);
-          }
-        }
+        const spec = JSON.stringify([key, srv.command, srv.args]).toLowerCase();
+        const sample = spec.includes("github")
+          ? [26, 9400]
+          : /playwright|puppeteer/.test(spec)
+            ? [22, 7600]
+            : /postgres|sqlite/.test(spec)
+              ? [14, 4800]
+              : spec.includes("filesystem")
+                ? [11, 2900]
+                : [12, 3120];
+        const positive = (n) => Number.isSafeInteger(n) && n > 0;
+        const suppliedTools = positive(srv.estimatedTools);
+        const tools = suppliedTools ? srv.estimatedTools : sample[0];
+        const tokens = positive(srv.estimatedSchemaTokens)
+          ? srv.estimatedSchemaTokens
+          : suppliedTools
+            ? tools * 260
+            : sample[1];
         return { tools, tokens };
       }
 
@@ -1399,6 +1485,7 @@ OPENAI_API_KEY="sk-proj-example_placeholder_key_0000000000"
         const guidanceBytes = new TextEncoder().encode(guidance).length;
         const guidanceTokens = Math.ceil(guidanceBytes / 4);
 
+        let unknownCatalog = false;
         let mcpServersCount = 0;
         let mcpToolsCount = 0;
         let mcpSchemaTokens = 0;
@@ -1411,6 +1498,8 @@ OPENAI_API_KEY="sk-proj-example_placeholder_key_0000000000"
 
         try {
           const parsed = parseJsoncSafe(mcpRaw);
+          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+            unknownCatalog = true;
           if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
             if (
               "mcpServers" in parsed &&
@@ -1437,6 +1526,11 @@ OPENAI_API_KEY="sk-proj-example_placeholder_key_0000000000"
               parsedContainerKey = "servers";
               parsedJsonServers = parsed.servers;
             }
+            if (
+              ("mcpServers" in parsed || "servers" in parsed) &&
+              !parsedJsonServers
+            )
+              unknownCatalog = true;
             const servers = parsedJsonServers ?? {};
             if (
               servers &&
@@ -1445,6 +1539,10 @@ OPENAI_API_KEY="sk-proj-example_placeholder_key_0000000000"
             ) {
               for (const key of Object.keys(servers)) {
                 const srv = servers[key];
+                if (!srv || typeof srv !== "object" || Array.isArray(srv)) {
+                  unknownCatalog = true;
+                  continue;
+                }
                 if (srv && (srv.disabled === true || srv.enabled === false)) {
                   continue;
                 }
@@ -1471,6 +1569,7 @@ OPENAI_API_KEY="sk-proj-example_placeholder_key_0000000000"
           let currentDisabled = false;
           let currentCommand = "";
           let currentArgs = [];
+          let tomlDetected = false;
           const activeTomlServers = [];
           const commitToml = () => {
             if (currentSrv && !currentDisabled) {
@@ -1485,6 +1584,7 @@ OPENAI_API_KEY="sk-proj-example_placeholder_key_0000000000"
             const hm = headerRe.exec(line);
             if (hm) {
               commitToml();
+              tomlDetected = true;
               currentSrv = hm[1] || hm[2] || hm[3];
               currentDisabled = false;
               currentCommand = "";
@@ -1536,14 +1636,12 @@ OPENAI_API_KEY="sk-proj-example_placeholder_key_0000000000"
               );
             }
           } else {
-            mcpSchemaTokens = Math.ceil(
-              new TextEncoder().encode(mcpRaw).length / 4,
-            );
+            unknownCatalog = Boolean(mcpRaw.trim()) && !tomlDetected;
           }
         }
 
-        const totalPerTurn = guidanceTokens + mcpSchemaTokens;
-        const session50 = totalPerTurn * 50;
+        const catalogEstimate = guidanceTokens + mcpSchemaTokens;
+        const session50 = catalogEstimate * 50;
 
         const secrets = [
           ...detectRealSecrets(guidance),
@@ -1567,11 +1665,11 @@ OPENAI_API_KEY="sk-proj-example_placeholder_key_0000000000"
         );
 
         document.getElementById("perTurnTokens").textContent =
-          totalPerTurn.toLocaleString("en-US") + " tok";
+          "~" + catalogEstimate.toLocaleString("en-US") + " tok";
         document.getElementById("sessionTokens").textContent =
-          session50.toLocaleString("en-US") + " tok";
+          "~" + session50.toLocaleString("en-US") + " tok";
         document.getElementById("mcpStats").textContent =
-          mcpServersCount + " srv · " + mcpToolsCount + " tools";
+          mcpServersCount + " srv · ~" + mcpToolsCount + " tools";
         document.getElementById("securityStats").textContent =
           totalFindings === 0 ? "0 findings" : totalFindings + " issue(s)";
 
@@ -1598,24 +1696,24 @@ OPENAI_API_KEY="sk-proj-example_placeholder_key_0000000000"
           grade = "F";
         else if (
           misplacedSettingsMcp ||
-          totalPerTurn > 15000 ||
+          catalogEstimate > 15000 ||
           rawCapPercent > 85
         )
           grade = "D";
         else if (
           unpinnedFindings.length > 0 ||
-          totalPerTurn > 8000 ||
+          catalogEstimate > 8000 ||
           rawCapPercent > 65
         )
           grade = "C";
-        else if (totalPerTurn > 3500 || rawCapPercent > 40) grade = "B";
+        else if (catalogEstimate > 3500 || rawCapPercent > 40) grade = "B";
 
         const badge = document.getElementById("gradeBadge");
         badge.textContent = "Grade " + grade;
 
         const tbody = document.getElementById("costTableBody");
         tbody.innerHTML = MODELS.map((m) => {
-          const turnCost = (totalPerTurn / 1_000_000) * m.inputPerM;
+          const turnCost = (catalogEstimate / 1_000_000) * m.inputPerM;
           const sessCost = (session50 / 1_000_000) * m.inputPerM;
           return `<tr>
             <td><strong>${escapeHtml(m.name)}</strong></td>
@@ -1625,11 +1723,21 @@ OPENAI_API_KEY="sk-proj-example_placeholder_key_0000000000"
           </tr>`;
         }).join("");
 
+        if (unknownCatalog) {
+          for (const id of ["mcpStats", "perTurnTokens", "sessionTokens"])
+            document.getElementById(id).textContent = "Unknown";
+          tbody.innerHTML =
+            '<tr><td colspan="4">Check the JSON or Codex MCP server tables to estimate this catalog.</td></tr>';
+          if (grade !== "F") badge.textContent = "Incomplete input";
+        }
         const alertEl = document.getElementById("shieldAlert");
         if (totalFindings === 0) {
-          alertEl.className = "alert-box ok";
-          alertEl.innerHTML =
-            "✅ <strong>CtxWise Shield &amp; Hygiene Pass:</strong> 0 leaked credentials (placeholder / <code>${VAR}</code> refs ignored), pinned MCP runners, and no misplaced <code>mcpServers</code> in <code>.claude/settings.json</code>.";
+          alertEl.className = unknownCatalog
+            ? "alert-box caution"
+            : "alert-box ok";
+          alertEl.innerHTML = unknownCatalog
+            ? "The configuration could not be read. Check the input before using these results."
+            : "No findings in the local checks. Review sensitive values and runner versions before sharing.";
         } else {
           const hasHighRisk =
             secrets.length > 0 ||
@@ -1648,7 +1756,7 @@ OPENAI_API_KEY="sk-proj-example_placeholder_key_0000000000"
           }
           if (misplacedSettingsMcp) {
             items.push(
-              'Misplaced <code>"mcpServers"</code> inside <code>.claude/settings.json</code> (triggers <code>anthropics/claude-code#105885</code> +141k token retry loop — move to <code>.mcp.json</code>)',
+              'Misplaced <code>"mcpServers"</code> inside <code>.claude/settings.json</code> (see <code>anthropics/claude-code#105885</code> and move to <code>.mcp.json</code>)',
             );
           }
           if (disableAllHooksInSettings) {
@@ -1674,7 +1782,7 @@ OPENAI_API_KEY="sk-proj-example_placeholder_key_0000000000"
           }
           alertEl.innerHTML =
             (hasHighRisk
-              ? "🚨 <strong>CtxWise Shield Blocked:</strong> "
+              ? "🚨 <strong>Review these findings</strong> "
               : "⚠️ <strong>CtxWise Shield Warning:</strong> ") +
             items.join(" · ");
         }
@@ -1687,29 +1795,29 @@ OPENAI_API_KEY="sk-proj-example_placeholder_key_0000000000"
         const readOnlyChecked = Boolean(
           document.getElementById("autoFixReadOnly")?.checked,
         );
-        const autoFix = parsedJsonServers
-          ? buildAutoFixMcpJson(
-              parsedContainerKey,
-              parsedJsonServers,
-              readOnlyChecked,
-            )
-          : null;
+        const autoFix =
+          !unknownCatalog && parsedJsonServers
+            ? buildAutoFixMcpJson(
+                parsedContainerKey,
+                parsedJsonServers,
+                readOnlyChecked,
+              )
+            : null;
 
         if (autoFix) {
           latestWrappedMcpJson = autoFix.json;
           autoFixPanel.style.display = "block";
-          autoFixMcpCode.textContent = autoFix.json;
+          autoFixMcpCode.textContent =
+            autoFix.json ||
+            "No supported entries. Use a pinned npx package or a local Node or Python script.";
+          const copyButton = document.getElementById("copyAutoFixMcpBtn");
+          if (copyButton) copyButton.disabled = !autoFix.json;
           autoFixWireTapCode.textContent = WIRE_TAP_CI_CMD;
           const summaryParts = [];
           summaryParts.push(
-            autoFix.wrappedCount + " stdio wrapped with @framy2/mcp-diet@0.2.0",
+            autoFix.wrappedCount + " stdio wrapped with @framy2/mcp-diet@0.3.1",
           );
-          if (autoFix.alreadyWrappedCount > 0) {
-            summaryParts.push(autoFix.alreadyWrappedCount + " already wrapped");
-          }
-          if (autoFix.httpSkippedCount > 0) {
-            summaryParts.push(autoFix.httpSkippedCount + " HTTP/SSE kept");
-          }
+          if (autoFix.skipped) summaryParts.push(autoFix.skipped + " omitted");
           autoFixSummary.textContent = summaryParts.join(" · ");
         } else {
           latestWrappedMcpJson = "";
@@ -1731,16 +1839,14 @@ OPENAI_API_KEY="sk-proj-example_placeholder_key_0000000000"
         recalculate();
       }
 
-      function copyCmd(text, btn) {
-        if (
-          navigator &&
-          navigator.clipboard &&
-          typeof navigator.clipboard.writeText === "function"
-        ) {
-          navigator.clipboard.writeText(text);
-        }
+      async function copyCmd(text, btn) {
         const prev = btn.textContent;
-        btn.textContent = "Copied!";
+        try {
+          await navigator.clipboard.writeText(text);
+          btn.textContent = "Copied!";
+        } catch {
+          btn.textContent = "Select text to copy";
+        }
         setTimeout(() => {
           btn.textContent = prev;
         }, 1400);

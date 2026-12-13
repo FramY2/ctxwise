@@ -2,8 +2,17 @@
 
 ## Default data behavior
 
-CtxWise operates locally. It does not create an account, send telemetry, call an
-LLM, upload files, or read browser cookies.
+Static CLI checks operate locally. They do not create an account, send
+telemetry, call a model, upload files or read browser cookies. Installing
+dependencies can access a package registry. The optional SDK history replay
+downloads four pinned public files. `run` and `quota` invoke Codex.
+
+The impact comparison reads local Git objects and prints paths, hashes,
+counts and statuses. MCP reports expose server and tool identifiers.
+Wrapper previews can include local command paths and environment names.
+Treat reports as private until reviewed. A stdio probe starts configured
+programs with an inherited environment. Only opt in for trusted programs.
+Backups from sync or prune can contain private text. Keep them out of Git.
 
 `ctxwise audit` reads metadata from:
 

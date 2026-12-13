@@ -2,7 +2,15 @@
 
 Thank you for helping make AI coding agent context (`CLAUDE.md`, `AGENTS.md`, `.cursor/rules`, and MCP servers) observable, secure, and reproducible across **Claude Code**, **OpenAI Codex**, and **Cursor**.
 
-## Fast-Track Contribution: Add a Stack Preset (5 minutes · Good First Issue)
+## Reproduce an instruction change
+
+We especially welcome small, synthetic regression cases for [Context Impact](docs/impact.md).
+Describe a directory tree, the budget, which file changed and how many bytes
+each file should contribute. Include a negative control where a neighboring
+directory still fits. Do not post private instructions or configuration.
+See [the impact tests](tests/unit/impact.test.ts) for the temporary Git fixture.
+
+## Contribute a stack preset
 
 The easiest way to make your first contribution to CtxWise is adding a curated stack preset in [`presets/`](presets/):
 
@@ -25,7 +33,7 @@ The easiest way to make your first contribution to CtxWise is adding a curated s
      - "Run `npm run check` and `npm test` before completing a task."
    ```
 3. Run `npm test` — `tests/unit/presets.test.ts` automatically validates every `.yaml` file in `presets/`!
-4. Open a Pull Request referencing one of our open [`good first issue` tickets (`#23`–`#28`)](https://github.com/FramY2/ctxwise/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
+4. Open a pull request referencing an [open preset issue](https://github.com/FramY2/ctxwise/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
 
 ## Before opening a larger change
 
@@ -35,6 +43,8 @@ The easiest way to make your first contribution to CtxWise is adding a curated s
 - Keep changes local-first and avoid adding a model or hosted-service dependency.
 
 ## Development setup
+
+Install Git and Node 22.12 or later. CI covers Node 22 and 24.
 
 ```shell
 npm ci

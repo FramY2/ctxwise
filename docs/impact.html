@@ -1,0 +1,741 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>How much of AGENTS.md fits? · CtxWise Context Impact</title>
+    <meta
+      name="description"
+      content="Change the size of a root AGENTS.md and see which nested instructions still fit. Explore a replay from the OpenAI Agents SDK for Python."
+    />
+    <meta
+      property="og:title"
+      content="One root edit. Which instructions still fit?"
+    />
+    <meta
+      property="og:description"
+      content="Explore the shared Codex instruction budget with CtxWise. Includes a verified historical replay."
+    />
+    <meta
+      property="og:image"
+      content="https://framy2.github.io/ctxwise/impact-preview.png"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0b0e16;
+        --paper: #121722;
+        --ink: #f3f5fd;
+        --muted: #a9b5ca;
+        --line: #2b3345;
+        --violet: #a998ff;
+        --green: #63e2c3;
+        --orange: #ffab84;
+        --code: "Cascadia Mono", Consolas, ui-monospace, monospace;
+        --sans: Inter, "Segoe UI", Arial, sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font: 16px/1.6 var(--sans);
+        font-variant-numeric: tabular-nums;
+      }
+      a {
+        color: inherit;
+        text-underline-offset: 4px;
+        text-decoration-color: #6b6d84;
+      }
+      a:hover {
+        color: var(--green);
+      }
+      a:focus-visible,
+      button:focus-visible,
+      input:focus-visible {
+        outline: 3px solid var(--green);
+        outline-offset: 5px;
+      }
+      header,
+      main,
+      footer {
+        max-width: 1120px;
+        padding-inline: clamp(20px, 5vw, 58px);
+        margin: auto;
+      }
+      header,
+      footer,
+      .row,
+      .legend,
+      .actions,
+      .brand,
+      nav {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+      }
+      header,
+      footer,
+      .row {
+        justify-content: space-between;
+      }
+      header {
+        height: 86px;
+      }
+      .brand {
+        text-decoration: none;
+        letter-spacing: -0.7px;
+        font-size: 23px;
+        font-weight: 720;
+        gap: 10px;
+      }
+      nav a,
+      .actions a {
+        font-size: 14px;
+        color: #cbd2e5;
+      }
+      nav {
+        gap: 26px;
+      }
+      .eyebrow,
+      .tag,
+      .small {
+        font: 600 12px/1.5 var(--code);
+        letter-spacing: 1.55px;
+        text-transform: uppercase;
+      }
+      .eyebrow {
+        color: var(--violet);
+      }
+      .hero {
+        border-top: 1px solid var(--line);
+        display: grid;
+        grid-template-columns: 1.5fr 1fr;
+        gap: 5%;
+        padding: 48px 0 36px;
+        align-items: end;
+      }
+      h1,
+      h2,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(40px, 5vw, 67px);
+        line-height: 1.035;
+        letter-spacing: -0.055em;
+        font-weight: 700;
+        margin-top: 12px;
+      }
+      h1 span {
+        color: var(--violet);
+      }
+      .hero > p,
+      .copy {
+        color: var(--muted);
+        max-width: 65ch;
+      }
+      .hero > p {
+        font-size: 17px;
+        padding-bottom: 3px;
+      }
+      code,
+      .number,
+      .path,
+      .stat,
+      .tick {
+        font-family: var(--code);
+      }
+      code {
+        font-size: 0.92em;
+        color: #d4cbff;
+      }
+      .panel {
+        border: 1px solid var(--line);
+        border-radius: 20px;
+        overflow: hidden;
+        background: var(--paper);
+      }
+      .top {
+        background: #191d2c;
+        border-bottom: 1px solid var(--line);
+        padding: 19px 28px;
+      }
+      .tag {
+        color: #c1cada;
+        letter-spacing: 1px;
+        font-size: 11px;
+      }
+      .dot {
+        width: 7px;
+        height: 7px;
+        background: var(--violet);
+        border-radius: 2px;
+        display: inline-block;
+        margin-right: 8px;
+        vertical-align: 1px;
+      }
+      .small {
+        color: var(--muted);
+        letter-spacing: 0.7px;
+        font-size: 11px;
+      }
+      .sim {
+        display: grid;
+        grid-template-columns: minmax(230px, 0.87fr) minmax(320px, 1.65fr);
+      }
+      .control,
+      .chart {
+        padding: clamp(20px, 3vw, 34px);
+      }
+      .control {
+        border-right: 1px solid var(--line);
+      }
+      label {
+        display: block;
+        color: #bbc4d7;
+        font-weight: 500;
+        font-size: 15px;
+      }
+      .stat {
+        font-size: clamp(29px, 3.8vw, 42px);
+        line-height: 1.25;
+        color: var(--violet);
+        display: block;
+        margin: 10px 0 16px;
+        letter-spacing: -1.8px;
+        font-weight: 600;
+      }
+      .stat span {
+        font-size: 0.47em;
+        font-weight: 500;
+        letter-spacing: 0;
+      }
+      input[type="range"] {
+        width: 100%;
+        margin: 12px 0 2px;
+        cursor: pointer;
+        accent-color: var(--violet);
+      }
+      .tick {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .actions {
+        margin-top: 22px;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      button,
+      .button {
+        color: var(--ink);
+        font: 600 14px/1.4 var(--sans);
+        background: #242c3f;
+        border: 1px solid #3c465c;
+        padding: 9px 14px;
+        border-radius: 8px;
+        cursor: pointer;
+        text-decoration: none;
+      }
+      button:hover,
+      .button:hover {
+        background: #323e59;
+        color: white;
+      }
+      .primary {
+        border-color: transparent;
+        background: #c5baff;
+        color: #151126;
+      }
+      .primary:hover {
+        background: #d9d2ff;
+        color: #151126;
+      }
+      .chart h2 {
+        font-size: 20px;
+        font-weight: 600;
+        letter-spacing: -0.4px;
+      }
+      .number {
+        color: #e1e4f6;
+        font-size: 14px;
+        white-space: nowrap;
+      }
+      .chart .row {
+        align-items: baseline;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .file {
+        margin-top: 18px;
+      }
+      .path {
+        font-size: 14px;
+        color: #e3e7f2;
+      }
+      .track {
+        height: 15px;
+        display: flex;
+        background: #282f40;
+        border-radius: 4px;
+        overflow: hidden;
+        margin-top: 8px;
+      }
+      .kept {
+        background: var(--green);
+      }
+      .lost {
+        background: repeating-linear-gradient(
+          120deg,
+          #ffad86 0,
+          #ffad86 4px,
+          #713d36 4px,
+          #713d36 7px
+        );
+      }
+      .value {
+        font-size: 13px;
+        font-weight: 650;
+        color: var(--green);
+      }
+      .value.warn {
+        color: var(--orange);
+      }
+      .legend {
+        margin-top: 20px;
+        flex-wrap: wrap;
+        gap: 18px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .legend i {
+        display: inline-block;
+        width: 12px;
+        height: 12px;
+        border-radius: 2px;
+        margin-right: 6px;
+        vertical-align: -1px;
+      }
+      .notes {
+        border-top: 1px solid var(--line);
+        padding: 17px 28px;
+        color: #cbd2e5;
+        font-size: 15px;
+      }
+      .notes strong {
+        color: var(--ink);
+      }
+      .notes strong.warn {
+        color: var(--orange);
+      }
+      section.story {
+        padding-block: 52px 30px;
+      }
+      .story h2 {
+        font-size: clamp(27px, 3.2vw, 40px);
+        font-weight: 650;
+        line-height: 1.14;
+        letter-spacing: -0.04em;
+        margin: 10px 0 16px;
+      }
+      .story .copy {
+        max-width: 79ch;
+      }
+      .replay {
+        margin-top: 26px;
+        border-block: 1px solid var(--line);
+      }
+      .history {
+        display: grid;
+        align-items: center;
+        grid-template-columns: 1.1fr 1.05fr 1.15fr 1fr;
+        gap: 16px;
+        padding: 18px 0;
+      }
+      .history + .history {
+        border-top: 1px solid var(--line);
+      }
+      .history strong {
+        font: 600 16px/1.4 var(--code);
+        color: var(--orange);
+      }
+      .history .ok {
+        color: var(--green);
+      }
+      .history a {
+        font-size: 14px;
+        justify-self: end;
+      }
+      .history .number {
+        font-size: 14px;
+      }
+      .caveat {
+        font-size: 14px;
+        color: var(--muted);
+        margin: 18px 0;
+      }
+      .command {
+        padding: 18px 22px;
+        background: #151b29;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        margin: 12px 0;
+        overflow-wrap: anywhere;
+        gap: 12px;
+      }
+      .command code {
+        font-size: 15px;
+      }
+      footer {
+        padding-block: 28px 42px;
+        font-size: 14px;
+        color: var(--muted);
+        border-top: 1px solid var(--line);
+      }
+      @media (max-width: 800px) {
+        .hero,
+        .sim {
+          grid-template-columns: 1fr;
+          gap: 0;
+        }
+        .hero {
+          padding-block: 30px 25px;
+        }
+        .hero > p {
+          margin-top: 20px;
+          max-width: 62ch;
+        }
+        .control {
+          border: 0;
+          border-bottom: 1px solid var(--line);
+        }
+        .stat {
+          margin-block: 5px;
+        }
+        .actions {
+          margin-top: 16px;
+        }
+        .history {
+          grid-template-columns: 1fr 1fr;
+          gap: 8px;
+        }
+        .history .number,
+        .history a {
+          text-align: right;
+          justify-self: end;
+        }
+        .top,
+        .notes {
+          padding: 14px 20px;
+        }
+        .tag,
+        .small {
+          font-size: 10px;
+        }
+        .top .small {
+          letter-spacing: 0;
+        }
+        .chart .row {
+          gap: 4px;
+        }
+        .path {
+          font-size: 13px;
+        }
+        .brand {
+          font-size: 19px;
+        }
+        nav {
+          gap: 14px;
+        }
+        nav a {
+          font-size: 13px;
+        }
+        header {
+          height: 67px;
+        }
+        section.story {
+          padding-block: 38px 23px;
+        }
+        .command {
+          flex-wrap: wrap;
+        }
+        .chart h2 {
+          font-size: 18px;
+        }
+        .caveat {
+          font-size: 14px;
+        }
+      }
+      @media (max-width: 420px) {
+        .tag {
+          letter-spacing: 0.1px;
+        }
+        .stat {
+          font-size: 32px;
+        }
+        .history strong {
+          font-size: 14px;
+        }
+        .history .number {
+          font-size: 12px;
+        }
+        .hero > p {
+          font-size: 16px;
+        }
+        .control,
+        .chart {
+          padding: 17px;
+        }
+        .brand svg {
+          width: 22px;
+        }
+        .brand {
+          gap: 5px;
+        }
+        h1 {
+          font-size: 38px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <a href="./index.html" class="brand"
+        ><svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="28"
+          height="28"
+          viewBox="0 0 32 32"
+          fill="none"
+          aria-hidden="true"
+        >
+          <path d="M25 5H8L3 16l5 11h17" stroke="#ad9dff" stroke-width="4" />
+          <path stroke="#63e2c3" stroke-width="4" d="M13 16h16" /></svg
+        >CtxWise</a
+      >
+      <nav>
+        <a href="./index.html">Calculator</a
+        ><a href="https://github.com/FramY2/ctxwise">GitHub ↗</a>
+      </nav>
+    </header>
+    <main>
+      <section class="hero">
+        <div>
+          <div class="eyebrow">Context Impact · Codex</div>
+          <h1>One root edit.<br /><span>What still fits?</span></h1>
+        </div>
+        <p>
+          Codex reads project instructions from the root down to the working
+          directory. A longer root <code>AGENTS.md</code> can crowd out rules in
+          a folder you never touched.
+        </p>
+      </section>
+      <section class="panel" aria-label="Interactive example">
+        <div class="row top">
+          <span class="tag"><i class="dot"></i>Synthetic monorepo</span
+          ><span class="small">32,768 byte limit</span>
+        </div>
+        <div class="sim">
+          <div class="control">
+            <label for="change">Bytes added to the root file</label>
+            <output class="stat" id="amount" for="change"
+              >+1,024 <span>bytes</span></output
+            >
+            <input
+              id="change"
+              type="range"
+              min="0"
+              max="2048"
+              step="1"
+              value="1024"
+              aria-describedby="hint"
+            />
+            <div class="row tick"><span>0</span><span>+2,048</span></div>
+            <div class="actions">
+              <button id="fit" class="primary">Fit both files</button
+              ><button id="reset">Reset</button>
+            </div>
+          </div>
+          <div class="chart">
+            <div class="row">
+              <h2>Room for local rules</h2>
+              <span class="number" id="free"></span>
+            </div>
+            <div class="file" id="billing">
+              <div class="row">
+                <span class="path">services/billing</span
+                ><span class="value"></span>
+              </div>
+              <div class="track" aria-hidden="true">
+                <span class="kept"></span><span class="lost"></span>
+              </div>
+            </div>
+            <div class="file" id="search">
+              <div class="row">
+                <span class="path">services/search</span
+                ><span class="value"></span>
+              </div>
+              <div class="track" aria-hidden="true">
+                <span class="kept"></span><span class="lost"></span>
+              </div>
+            </div>
+            <div class="legend">
+              <span><i class="kept"></i>Included</span
+              ><span><i class="lost"></i>Omitted</span
+              ><span>Each bar shows one local file.</span>
+            </div>
+          </div>
+        </div>
+        <p class="notes" id="hint" aria-live="polite"></p>
+      </section>
+      <noscript
+        >Enable JavaScript to adjust the example. With 1,024 extra bytes at the
+        root, billing loses 512 bytes and search still fits.</noscript
+      >
+      <section class="story">
+        <div class="eyebrow">
+          Historical replay · OpenAI Agents SDK for Python
+        </div>
+        <h2>Where the cutoff moved</h2>
+        <p class="copy">
+          We compared the root <code>AGENTS.md</code> from four public revisions
+          under the same 32 KiB limit. In November the cutoff fell on line 185,
+          two lines before the section on automated checks. The maintainers
+          shortened the file in
+          <a href="https://github.com/openai/openai-agents-python/pull/5565"
+            >PR #5565</a
+          >.
+        </p>
+        <div class="replay">
+          <div class="history">
+            <span>13 Aug 2026</span><span class="number">32,384 → 34,566 B</span
+            ><strong>1,798 B omitted</strong
+            ><a
+              href="https://github.com/openai/openai-agents-python/commit/1816d2e9f93a0d7265094ec3c9c6c312ae5c3aff"
+              >See the change ↗</a
+            >
+          </div>
+          <div class="history">
+            <span>6 Nov 2026</span><span class="number">38,241 → 16,627 B</span
+            ><strong class="ok">5,473 B → 0 B lost</strong
+            ><a
+              href="https://github.com/openai/openai-agents-python/issues/5550"
+              >Read the issue ↗</a
+            >
+          </div>
+        </div>
+        <p class="caveat">
+          This independent replay checks file bytes only. The original issue and
+          fix predate this analysis. Custom limits and client behavior can
+          change the result.
+          <a href="https://learn.chatgpt.com/docs/agent-configuration/agents-md"
+            >How Codex reads AGENTS.md</a
+          >
+        </p>
+        <details>
+          <summary style="cursor: pointer; color: var(--green)">
+            Watch the 30-second replay · silent, with on-screen text
+          </summary>
+          <video
+            preload="none"
+            controls
+            playsinline
+            width="540"
+            height="540"
+            aria-label="Animated chart of the August and November file sizes in the table above"
+            style="
+              display: block;
+              width: min(100%, 540px);
+              height: auto;
+              margin: 18px auto;
+              border-radius: 16px;
+            "
+          >
+            <source src="./ctxwise-impact.mp4" type="video/mp4" />
+            <a href="./ctxwise-impact.mp4">View the MP4</a>
+          </video>
+        </details>
+        <div class="row command">
+          <code>npm run demo:impact</code
+          ><button id="copy">Copy command</button>
+        </div>
+        <p class="caveat" id="copy-status" role="status">
+          From a CtxWise 2.0 checkout with dependencies installed. The default
+          example runs offline. Add <code>-- --sdk</code> to verify the four
+          public files and their SHA-256 hashes.
+        </p>
+      </section>
+    </main>
+    <footer>
+      <span>CtxWise · Apache 2.0</span
+      ><a href="https://github.com/FramY2/ctxwise">View the source ↗</a>
+    </footer>
+    <script>
+      const byId = (id) => document.getElementById(id);
+      const change = byId("change"),
+        fmt = (value) => value.toLocaleString("en-US");
+      function draw() {
+        const growth = Number(change.value),
+          free = 2048 - growth;
+        byId("amount").innerHTML = "+" + fmt(growth) + " <span>bytes</span>";
+        byId("free").textContent = fmt(free) + " B per directory";
+        let count = 0;
+        for (const [id, size] of [
+          ["billing", 1536],
+          ["search", 900],
+        ]) {
+          const el = byId(id),
+            hidden = Math.max(0, size - free),
+            kept = size - hidden;
+          el.querySelector(".kept").style.width = (100 * kept) / size + "%";
+          el.querySelector(".lost").style.width = (100 * hidden) / size + "%";
+          const label = el.querySelector(".value");
+          label.textContent =
+            fmt(kept) +
+            " / " +
+            fmt(size) +
+            " B" +
+            (hidden ? " · " + fmt(hidden) + " B omitted" : " · fits");
+          label.classList.toggle("warn", hidden > 0);
+          if (hidden) count++;
+        }
+        const summary =
+          count === 0
+            ? "Both directories fit."
+            : count === 1
+              ? "Only billing loses instructions."
+              : "Both directories lose instructions.";
+        byId("hint").innerHTML =
+          '<strong class="' +
+          (count ? "warn" : "") +
+          '">' +
+          summary +
+          "</strong> The root file now has " +
+          fmt(30720 + growth) +
+          " bytes. Each directory inherits it independently.";
+      }
+      change.addEventListener("input", draw);
+      byId("fit").onclick = () => {
+        change.value = "512";
+        draw();
+      };
+      byId("reset").onclick = () => {
+        change.value = "1024";
+        draw();
+      };
+      byId("copy").onclick = async () => {
+        try {
+          await navigator.clipboard.writeText("npm run demo:impact");
+          byId("copy").textContent = "Copied";
+        } catch {
+          byId("copy-status").textContent =
+            "Select and copy the command above, then run it from your CtxWise checkout.";
+        }
+      };
+      draw();
+    </script>
+  </body>
+</html>
