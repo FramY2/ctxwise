@@ -77,6 +77,7 @@ export interface WorkspaceContextSummary {
   mcpServerNames: string[];
   estimatedMcpTokens: number;
   totalEstimatedTokens: number;
+  codexGuidanceFile: "AGENTS.override.md" | "AGENTS.md" | null;
   codexInstructionBytes: number;
   codexByteCapPercent: number;
   secretCount: number;
@@ -412,6 +413,7 @@ export function analyzeWorkspaceContext(
 ): WorkspaceContextSummary {
   const files: FileBreakdownEntry[] = [];
   let instructionTokens = 0;
+  let codexGuidanceFile: WorkspaceContextSummary["codexGuidanceFile"] = null;
   let codexInstructionBytes = 0;
   let secretCount = 0;
   let misplacedMcpInSettings = false;
@@ -503,9 +505,15 @@ export function analyzeWorkspaceContext(
     }
 
     const estimatedTokens = Math.ceil(bytes / 4);
-    instructionTokens += estimatedTokens;
     if (relPath === "AGENTS.md" || relPath === "AGENTS.override.md") {
-      codexInstructionBytes += bytes;
+      // Project discovery picks one file per directory. Even an empty
+      // override shadows the regular file, which we still scan for secrets.
+      if (relPath === "AGENTS.override.md" || !codexGuidanceFile) {
+        codexGuidanceFile = relPath;
+        codexInstructionBytes = content.trim() ? bytes : 0;
+      }
+    } else {
+      instructionTokens += estimatedTokens;
     }
 
     files.push({
@@ -516,6 +524,7 @@ export function analyzeWorkspaceContext(
     });
   }
 
+  instructionTokens += Math.ceil(codexInstructionBytes / 4);
   const protectsClaudeSettings =
     denyEntriesProtectClaudeSettings(combinedDenyEntries);
   const unprotectedHookGuardInSettings =
@@ -545,6 +554,7 @@ export function analyzeWorkspaceContext(
     mcpServerNames,
     estimatedMcpTokens,
     totalEstimatedTokens,
+    codexGuidanceFile,
     codexInstructionBytes,
     codexByteCapPercent,
     secretCount,
@@ -563,7 +573,11 @@ export function formatStatusBarText(summary: WorkspaceContextSummary): string {
   const tokLabel = formatCompactTokens(summary.totalEstimatedTokens);
   const secretLabel =
     summary.secretCount === 1 ? "1 secret" : `${summary.secretCount} secrets`;
-  return `${icon} CtxWise: ${tokLabel} tok · Grade ${summary.grade} · ${secretLabel}`;
+  return `${icon} CtxWise: ~${tokLabel} tok · Grade ${summary.grade} · ${secretLabel}`;
+}
+
+function safeMarkdownLabel(value: string): string {
+  return value.replace(/[`|\r\n]/g, "_");
 }
 
 export function formatStatusBarTooltip(
@@ -573,15 +587,24 @@ export function formatStatusBarTooltip(
   lines.push(`### 🛡️ CtxWise Context Firewall — Grade **${summary.grade}**`);
   lines.push("");
   lines.push(
-    `- **Startup Token Tax:** \`~${summary.totalEstimatedTokens.toLocaleString("en-US")} tok/turn\` (\`${summary.instructionTokens.toLocaleString("en-US")}\` instruction + \`~${summary.estimatedMcpTokens.toLocaleString("en-US")}\` MCP schema est.)`,
+    `- **File and catalog estimate** · ~${summary.totalEstimatedTokens.toLocaleString("en-US")} tokens (~${summary.instructionTokens.toLocaleString("en-US")} instructions + ~${summary.estimatedMcpTokens.toLocaleString("en-US")} MCP)`,
+    "- Heuristic across agents at the workspace root. Counts one token per four instruction bytes and 1,200 tokens per distinct declared server. Actual loaded tools and cache use are unknown.",
+    `- **Codex root guidance** · ${summary.codexGuidanceFile ? "\`" + summary.codexGuidanceFile + "\`" : "_none_"} · ${summary.codexInstructionBytes.toLocaleString("en-US")} / ${CODEX_BYTE_CAP.toLocaleString("en-US")} B (${summary.codexByteCapPercent}% of default 32 KiB)`,
   );
+  if (
+    summary.codexGuidanceFile === "AGENTS.override.md" &&
+    summary.files.some((file) => file.relativePath === "AGENTS.md")
+  ) {
+    lines.push(
+      "- \`AGENTS.md\` is shadowed. It is included in the secret scan only.",
+    );
+  }
   lines.push(
-    `- **Codex 32 KiB Cap:** \`${summary.codexInstructionBytes.toLocaleString("en-US")} / ${CODEX_BYTE_CAP.toLocaleString("en-US")} B (${summary.codexByteCapPercent}%)\``,
-  );
-  lines.push(
-    `- **Active MCP Servers (${summary.mcpServerCount}):** ${
+    `- **Declared MCP Servers (${summary.mcpServerCount}):** ${
       summary.mcpServerNames.length > 0
-        ? summary.mcpServerNames.map((n) => `\`${n}\``).join(", ")
+        ? summary.mcpServerNames
+            .map((n) => `\`${safeMarkdownLabel(n)}\``)
+            .join(", ")
         : "_none_"
     }`,
   );
@@ -594,7 +617,7 @@ export function formatStatusBarTooltip(
   );
   if (summary.misplacedMcpInSettings) {
     lines.push(
-      `- ⚠️ **Claude Settings Hygiene:** \`"mcpServers"\` found in \`.claude/settings.json\` (move to \`.mcp.json\` to avoid \`#105885\` +141k retry loop)`,
+      `- ⚠️ **Claude Settings Hygiene:** \`"mcpServers"\` found in \`.claude/settings.json\` (move to \`.mcp.json\` · see \`#105885\`)`,
     );
   }
   if (summary.disableAllHooksInSettings) {
@@ -610,11 +633,11 @@ export function formatStatusBarTooltip(
 
   if (summary.files.length > 0) {
     lines.push("");
-    lines.push("| File | Tokens | Bytes | Secrets |");
+    lines.push("| Scanned file | Est. tokens | Bytes | Secrets |");
     lines.push("| :--- | ---: | ---: | ---: |");
     for (const file of summary.files) {
       lines.push(
-        `| \`${file.relativePath}\` | ~${file.estimatedTokens.toLocaleString("en-US")} | ${file.bytes.toLocaleString("en-US")} B | ${file.secretCount} |`,
+        `| \`${safeMarkdownLabel(file.relativePath)}\` | ~${file.estimatedTokens.toLocaleString("en-US")} | ${file.bytes.toLocaleString("en-US")} B | ${file.secretCount} |`,
       );
     }
   } else {
@@ -626,7 +649,7 @@ export function formatStatusBarTooltip(
 
   lines.push("");
   lines.push(
-    "[$(pulse) Run Full Audit](command:ctxwise.runFullAudit) · [$(shield) Scan Secrets (Shield)](command:ctxwise.scanSecrets) · [$(search) Inspect MCP Token Tax](command:ctxwise.inspectMcpTax)",
+    "[$(pulse) Run Full Audit](command:ctxwise.runFullAudit) · [$(shield) Scan Secrets (Shield)](command:ctxwise.scanSecrets) · [$(search) Inspect MCP Declarations](command:ctxwise.inspectMcpTax)",
   );
 
   return lines.join("\n");

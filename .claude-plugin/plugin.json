@@ -1,7 +1,7 @@
 {
   "name": "ctxwise",
-  "version": "1.6.0",
-  "description": "CtxWise: local-first AI context firewall, MCP schema tree-shaker, budget guard, drift detection, and usage receipts for Claude Code, OpenAI Codex, and Cursor.",
+  "version": "2.0.0",
+  "description": "Review agent instructions, MCP tool changes, context budgets and drift locally.",
   "author": {
     "name": "Christian Frascogna",
     "email": "chriss196422@gmail.com",

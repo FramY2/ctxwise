@@ -1,59 +1,51 @@
 ---
 name: ctxwise
-description: Audit and optimize OpenAI Codex context locally, enforce reviewable context budgets, compile model and subagent profiles, detect capability drift, create redacted lockfiles, inspect model-visible prompt structure, and render honest token, credit, quota, or API-cost receipts. Use when the user explicitly invokes CtxWise or asks to run its installed CLI for Codex context, budget, usage, pricing, profile, drift, or reproducibility diagnostics.
+description: Use only when the user explicitly invokes CtxWise to inspect Codex project instructions, compare committed revisions, review saved MCP tool lists, check budgets and configuration drift, or read a specified usage receipt with the installed CtxWise CLI.
 ---
 
 # CtxWise
 
-Use the installed `ctxwise` CLI. Keep diagnostics local and distinguish exact,
-estimated, and unknown measurements.
+Run the installed `ctxwise` CLI only for the task the user requests. Start
+with `ctxwise --version`. If unavailable, explain the missing CLI and stop.
+Commands marked 2.0 need a matching CLI. Do not silently substitute estimates.
 
-## Workflow
+## Choose a local check
 
-1. Run `ctxwise doctor` when availability is uncertain.
-2. Select the narrowest command:
-   - `ctxwise agents` for multi-agent context startup tokens and parity across Claude Code (`CLAUDE.md`), OpenAI Codex (`AGENTS.md`), and Cursor.
-   - `ctxwise sync --compress` to synchronize `AGENTS.md` ↔ `CLAUDE.md` ↔ `.cursor/rules` with deterministic Token Diet compression.
-   - `ctxwise codex-doctor` to audit hierarchical `AGENTS.override.md` and `AGENTS.md` chains against OpenAI Codex CLI's 32 KiB (`project_doc_max_bytes`) truncation limit.
-   - `ctxwise mcp-xray --probe-stdio` to rank MCP server tool schemas by token weight and spot bloated schemas.
-   - `ctxwise mcp-prune --disable <server>` to disable bloated or unused MCP servers in `.mcp.json` and `.codex/config.toml` with automatic `.bak` backups.
-   - `ctxwise shield --fail-on-risk` to scan context files and skills for leaked API keys, prompt injection, and hidden Unicode.
-   - `ctxwise preset` (or `ctxwise init --preset <name>`) to list or apply curated stack budgets and guidance templates.
-   - `ctxwise snapshot` for an immediate ranked context health check and safe next actions.
-   - `ctxwise budget --max-known-tokens 4000` to check an explicit estimated
-     context threshold; add `--fail-on-exceed` only for an intentional CI gate.
-   - `ctxwise audit --json` for config, guidance, skills, agents, and MCP inventory.
-   - `ctxwise map --out ctxwise-context.mmd` for a local visual context map.
-   - `ctxwise xray <prompt-input.json> --json` for a privacy-safe prompt breakdown.
-   - `ctxwise profile <policy.yaml> --dry-run` before staging or installing profiles.
-   - `ctxwise lock` for a redacted, hash-based reproducibility manifest.
-   - `ctxwise drift --fail-on-drift` to detect unreviewed context changes locally or in CI.
-   - `ctxwise quota --json` for the current local plan and rate-limit snapshot.
-   - `ctxwise run --receipt --prompt-xray "<prompt>"` for a final-answer receipt
-     with an estimated pre-turn prompt size.
-3. Explain findings before changing configuration.
-4. Use `ctxwise profile ... --install` only when the user explicitly requests the
-   install; report the backup path.
+- `ctxwise codex-doctor` explains the instruction chain from the project root
+  to the current working directory. `ctxwise snapshot` ranks known startup
+  contributors. `ctxwise agents` reports multi-agent estimates and parity.
+- `ctxwise impact --base HEAD~1 --head HEAD` (2.0) compares two committed
+  revisions. Supply the user's requested refs as separate arguments. The
+  default project budget is 32,768 bytes. Use explicit `--max-bytes` and
+  repeated `--fallback` options for other settings. Report affected scopes,
+  omitted bytes, the first affected line and any unknown coverage. Avoid
+  reading raw instructions into a shared report.
+- `ctxwise mcp-compare before.json after.json --must-keep restore` (2.0)
+  compares user-supplied, complete `tools/list` files. Repeat `--must-keep`
+  for each required tool. A missing required tool exits 2. Presence alone
+  does not verify its schema or behavior.
+- `ctxwise mcp-xray` inventories declarations. Use `--schema-file` for a
+  saved response. Use `--probe-stdio` only if the user requests it and
+  trusts the programs in the configuration.
+- `ctxwise budget --max-known-tokens 4000` checks an illustrative threshold.
+  Prefer an existing policy with `ctxwise budget`. Use `--fail-on-exceed`
+  only for a requested gate. `ctxwise drift` compares against a saved lock.
+- `ctxwise shield --fail-on-risk` checks agent files for possible issues.
+  Share categories and counts without exposing values or sensitive paths.
+- `ctxwise sync --dry-run` previews root changes. Resolve conflicts with an
+  explicit source only when authorized. `ctxwise mcp-prune --disable NAME
+--dry-run` previews removal. `ctxwise profile policy.yaml --dry-run`
+  previews a profile. Actual changes, installations and live runs require
+  authorization for their effects.
+- `ctxwise receipt FILE.jsonl --model MODEL_ID` reads a specific supplied Codex usage stream.
+  `ctxwise quota` starts a local Codex account query. `ctxwise run` starts a
+  real model turn and can consume quota.
 
-## Cost rules
+## Evidence and privacy
 
-- API-key mode may show a dated token-based charge estimate.
-- ChatGPT subscription mode shows tokens, credit equivalent, and quota when
-  available. Do not call included usage a dollar charge.
-- Add `--api-equivalent` only when the user asks for the comparison. Preserve
-  the label `comparison only; not charged`.
-- Keep missing values as `unknown`; never replace them with zero.
-- Treat budget totals as estimated known startup context, not an exact context
-  window. Use `unknown: fail` only when unmeasured surfaces must block CI.
-- Keep aggregate turn input separate from prompt-window occupancy.
-- Do not claim savings without a comparable, quality-passing baseline.
-
-## Safety and privacy
-
-- Do not read Codex session transcripts unless the user supplies a specific file.
-- Do not print config values, credentials, cookies, or environment secrets.
-- Do not relay authentication or attempt to bypass ChatGPT limits.
-- Prefer dry-run and staged output. Inspect generated TOML before installation.
-
-If `ctxwise` is missing, stop and recommend `npm install --global @framy2/ctxwise` rather
-than silently recreating its calculations in the model response.
+Keep exact, estimated and unknown values separate. A missing measurement is
+unknown. Distinguish runtime usage, static schema estimates and prompt size.
+Do not claim savings without matched, quality-passing evidence. Display
+subscription API equivalents only on request and mark them as comparisons
+that were never charged. Never collect session logs by default, relay
+account credentials, or publish raw configuration, prompts or tokens.

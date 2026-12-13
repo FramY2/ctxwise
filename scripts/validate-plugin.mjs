@@ -138,6 +138,49 @@ if (marketplace) {
       }
       requireString(manifest.description, `${manifestRelative} description`);
       requireString(manifest.license, `${manifestRelative} license`);
+      if (
+        manifest.requires_local_executor !== true ||
+        manifest.hooks ||
+        manifest.mcpServers
+      ) {
+        fail(
+          `${manifestRelative}: this skill needs local execution and must be free of hooks and MCP servers`,
+        );
+      }
+      for (const [field, limit] of Object.entries({
+        displayName: 30,
+        shortDescription: 30,
+        longDescription: 4000,
+        developerName: 80,
+      })) {
+        const label = requireString(
+          manifest.interface?.[field],
+          `${manifestRelative} ${field}`,
+        );
+        if (label.length > limit)
+          fail(`${manifestRelative}: ${field} exceeds ${limit} characters`);
+      }
+      for (const field of ["logo", "composerIcon"]) {
+        const icon = manifest.interface?.[field];
+        if (
+          typeof icon !== "string" ||
+          !/^\.\/assets\/[a-z0-9_-]+\.svg$/i.test(icon)
+        ) {
+          fail(`${manifestRelative}: ${field} must reference a bundled SVG`);
+          continue;
+        }
+        const svg = await readText(
+          path.relative(root, path.join(pluginDirectory, icon)),
+        );
+        const box = /viewBox="0 0 (\d+) (\d+)"/.exec(svg);
+        if (
+          !box ||
+          box[1] !== box[2] ||
+          Number(box[1]) < 48 ||
+          Buffer.byteLength(svg) > 5 * 1024 * 1024
+        )
+          fail(`${manifestRelative}: invalid icon size for ${field}`);
+      }
 
       const prompts = manifest.interface?.defaultPrompt;
       if (

@@ -1,8 +1,8 @@
 {
   "name": "ctxwise-vscode",
   "displayName": "CtxWise — AI Context Firewall & MCP Token Profiler",
-  "description": "Live status-bar token profiler, Codex 32 KiB byte-cap monitor, MCP schema tax estimator, and secret shield for Claude Code, OpenAI Codex, Cursor, and VS Code MCP.",
-  "version": "1.6.0",
+  "description": "Inspect Codex root instructions, MCP declarations and potential secrets. See local heuristic estimates for guidance files and tool catalogs in the status bar.",
+  "version": "2.0.0",
   "publisher": "FramY2",
   "license": "Apache-2.0",
   "icon": "icon.png",
@@ -56,7 +56,7 @@
       },
       {
         "command": "ctxwise.inspectMcpTax",
-        "title": "CtxWise: Inspect MCP Token Tax"
+        "title": "CtxWise: Inspect MCP Declarations"
       },
       {
         "command": "ctxwise.refreshStatus",

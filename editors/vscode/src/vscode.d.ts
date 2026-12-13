@@ -11,7 +11,7 @@ declare module "vscode" {
 
   export class MarkdownString {
     value: string;
-    isTrusted?: boolean;
+    isTrusted?: boolean | { readonly enabledCommands: readonly string[] };
     supportThemeIcons?: boolean;
     constructor(value?: string, supportThemeIcons?: boolean);
     appendMarkdown(value: string): MarkdownString;
