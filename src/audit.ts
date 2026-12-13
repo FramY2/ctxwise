@@ -296,33 +296,39 @@ async function selectPluginCandidates(
   return selected;
 }
 
+function isWithin(root: string, path: string): boolean {
+  const local = relative(root, path);
+  return !isAbsolute(local) && !/^\.\.(?:[\\/]|$)/.test(local);
+}
+
+/** Without a Codex home, inspect project sources only. */
 export async function auditCodexSurface(
-  options: AuditOptions,
+  options: Omit<AuditOptions, "codexHome"> & { codexHome?: string },
 ): Promise<AuditReport> {
   const sources: AuditSource[] = [];
   const findings: AuditFinding[] = [];
-  const configPath = join(options.codexHome, "config.toml");
+  const home = options.codexHome ? resolve(options.codexHome) : undefined;
   const mcpServerNames = new Set<string>();
   const pluginStates = new Map<string, boolean>();
   let userConfig: Record<string, unknown> = {};
-  if (await exists(configPath)) {
-    const content = await readFile(configPath, "utf8");
-    sources.push(
-      await readSource(configPath, options.codexHome, "codex-home", "config"),
-    );
-    try {
-      userConfig = parseToml(content) as Record<string, unknown>;
-      collectConfigInventory(userConfig, mcpServerNames, pluginStates);
-    } catch {
-      findings.push({
-        code: "invalid-config",
-        severity: "error",
-        message: "Codex user config is not valid TOML.",
-        paths: [sourcePath(configPath, options.codexHome, "codex-home")],
-      });
+  if (home) {
+    const configPath = join(home, "config.toml");
+    if (await exists(configPath)) {
+      const content = await readFile(configPath, "utf8");
+      sources.push(await readSource(configPath, home, "codex-home", "config"));
+      try {
+        userConfig = parseToml(content) as Record<string, unknown>;
+        collectConfigInventory(userConfig, mcpServerNames, pluginStates);
+      } catch {
+        findings.push({
+          code: "invalid-config",
+          severity: "error",
+          message: "Codex user config is not valid TOML.",
+          paths: [sourcePath(configPath, home, "codex-home")],
+        });
+      }
     }
   }
-
   const projectConfigPath = join(options.projectRoot, ".codex", "config.toml");
   let projectConfig: Record<string, unknown> = {};
   if (await exists(projectConfigPath)) {
@@ -348,48 +354,49 @@ export async function auditCodexSurface(
     }
   }
 
-  const activePluginCandidates = await selectPluginCandidates(
-    options.codexHome,
-    pluginStates,
-    findings,
-  );
+  let activePluginCandidates: PluginCandidate[] = [];
   const plugins: AuditedPlugin[] = [];
-  for (const candidate of activePluginCandidates) {
-    const pluginSkills = await walk(
-      join(candidate.root, "skills"),
-      (_path, name) => name === "SKILL.md",
-      5,
+  if (home) {
+    activePluginCandidates = await selectPluginCandidates(
+      home,
+      pluginStates,
+      findings,
     );
-    plugins.push({
-      name: candidate.name,
-      version: candidate.version,
-      path: sourcePath(candidate.root, options.codexHome, "codex-home"),
-      skillCount: pluginSkills.length,
-    });
-  }
+    for (const candidate of activePluginCandidates) {
+      const pluginSkills = await walk(
+        join(candidate.root, "skills"),
+        (_path, name) => name === "SKILL.md",
+        5,
+      );
+      plugins.push({
+        name: candidate.name,
+        version: candidate.version,
+        path: sourcePath(candidate.root, home, "codex-home"),
+        skillCount: pluginSkills.length,
+      });
+    }
 
-  const profileFiles = (
-    await readdir(options.codexHome, { withFileTypes: true }).catch(() => [])
-  )
-    .filter((entry) => entry.isFile() && entry.name.endsWith(".config.toml"))
-    .map((entry) => join(options.codexHome, entry.name));
-  for (const path of profileFiles.sort()) {
-    sources.push(
-      await readSource(path, options.codexHome, "codex-home", "profile"),
-    );
-  }
+    const profileFiles = (
+      await readdir(home, { withFileTypes: true }).catch(() => [])
+    )
+      .filter((entry) => entry.isFile() && entry.name.endsWith(".config.toml"))
+      .map((entry) => join(home, entry.name));
+    for (const path of profileFiles.sort()) {
+      sources.push(await readSource(path, home, "codex-home", "profile"));
+    }
 
-  const globalGuidance = await discoverGlobalGuidance(options.codexHome);
-  if (globalGuidance) {
-    sources.push(
-      await readSource(
-        globalGuidance.path,
-        options.codexHome,
-        "codex-home",
-        "agents-guidance",
-        globalGuidance.content,
-      ),
-    );
+    const globalGuidance = await discoverGlobalGuidance(home);
+    if (globalGuidance) {
+      sources.push(
+        await readSource(
+          globalGuidance.path,
+          home,
+          "codex-home",
+          "agents-guidance",
+          globalGuidance.content,
+        ),
+      );
+    }
   }
   const projectGuidance = await discoverProjectGuidance({
     projectRoot: options.projectRoot,
@@ -424,35 +431,43 @@ export async function auditCodexSurface(
     );
   }
 
-  const skillRoots = [
-    join(options.codexHome, "skills"),
-    join(dirname(options.codexHome), ".agents", "skills"),
-    ...activePluginCandidates.map((candidate) =>
-      join(candidate.root, "skills"),
+  // Repository skill discovery follows the active path, never sibling packages.
+  const projectRoot = resolve(options.projectRoot);
+  const workingDirectory = resolve(options.workingDirectory ?? projectRoot);
+  const skillRoots = new Set<string>([join(projectRoot, ".codex", "skills")]);
+  for (
+    let dir = isWithin(projectRoot, workingDirectory)
+      ? workingDirectory
+      : projectRoot;
+    ;
+    dir = dirname(dir)
+  ) {
+    skillRoots.add(join(dir, ".agents", "skills"));
+    if (relative(projectRoot, dir) === "" || dirname(dir) === dir) break;
+  }
+  if (home) {
+    skillRoots.add(join(home, "skills"));
+    skillRoots.add(join(dirname(home), ".agents", "skills"));
+  }
+  for (const candidate of activePluginCandidates) {
+    skillRoots.add(join(candidate.root, "skills"));
+  }
+  const skillFiles = await Promise.all(
+    [...skillRoots].map((root) =>
+      walk(root, (_path, name) => name === "SKILL.md", 5),
     ),
-    join(options.projectRoot, ".agents", "skills"),
-    join(options.projectRoot, ".codex", "skills"),
-  ];
-  const skillFiles = (
-    await Promise.all(
-      skillRoots.map((root) =>
-        walk(root, (_path, name) => name === "SKILL.md", 5),
-      ),
-    )
-  )
-    .flat()
-    .sort();
+  );
   const skills: AuditedSkill[] = [];
   const descriptions = new Map<string, string[]>();
   const skillNames = new Map<string, string[]>();
-  for (const path of skillFiles) {
+  for (const path of [...new Set(skillFiles.flat())].sort()) {
     const content = await readFile(path, "utf8");
-    const userRoot = dirname(options.codexHome);
-    const displayPath = path.startsWith(options.projectRoot)
-      ? sourcePath(path, options.projectRoot, "project")
-      : path.startsWith(options.codexHome)
-        ? sourcePath(path, options.codexHome, "codex-home")
-        : sourcePath(path, userRoot, "user");
+    const displayPath =
+      !home || isWithin(projectRoot, path)
+        ? sourcePath(path, projectRoot, "project")
+        : isWithin(home, path)
+          ? sourcePath(path, home, "codex-home")
+          : sourcePath(path, dirname(home), "user");
     let metadata: Record<string, unknown> = {};
     try {
       metadata = parseFrontMatter(content);

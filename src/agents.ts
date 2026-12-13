@@ -1,7 +1,19 @@
-import { createHash } from "node:crypto";
-import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { isUtf8 } from "node:buffer";
+import { createHash, randomUUID } from "node:crypto";
+import {
+  lstat,
+  mkdir,
+  open,
+  readdir,
+  readFile,
+  rename,
+  stat,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 
+import { auditCodexSurface, type AuditReport } from "./audit.js";
 import { expandHomePath } from "./mcp-xray.js";
 import {
   denyEntriesProtectClaudeSettings,
@@ -78,7 +90,11 @@ export interface SyncAgentResult {
     path: string;
     estimatedTokens: number;
     savedTokens: number;
+    action: "create" | "replace" | "unchanged";
+    backupPath?: string;
   }>;
+  /** Existing destinations that require an explicit source before writing. */
+  conflicts: string[];
   dryRun: boolean;
 }
 
@@ -117,41 +133,58 @@ export function compressMarkdownGuidance(content: string): CompressionResult {
   const originalCharacters = content.length;
   const originalTokens = Math.ceil(originalCharacters / 4);
 
-  // Preserve fenced code blocks while compacting prose outside code blocks
-  const segments = content.split(/(```[\s\S]*?```)/g);
-  const seenBullets = new Set<string>();
-
-  const compactedSegments = segments.map((segment, idx) => {
-    if (idx % 2 === 1) {
-      // Inside fenced code block: preserve verbatim
-      return segment;
-    }
-    // Strip non-directive HTML comments
-    const withoutComments = segment.replace(/<!--[\s\S]*?-->/g, "");
-    const lines = withoutComments.split(/\r?\n/);
-    const keptLines: string[] = [];
-
-    for (const rawLine of lines) {
-      const line = rawLine.replace(/[ \t]+$/g, "");
-      const bulletMatch = /^\s*[-*]\s+(.+)$/.exec(line);
-      if (bulletMatch?.[1]) {
-        const normalizedBullet = bulletMatch[1]
-          .toLowerCase()
-          .replace(/\s+/g, " ")
-          .trim();
-        if (normalizedBullet.length > 20) {
-          if (seenBullets.has(normalizedBullet)) continue;
-          seenBullets.add(normalizedBullet);
+  // Preserve the original line endings and meaningful trailing spaces.
+  const lines = content.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+  const kept: string[] = [];
+  let fence: string | undefined;
+  let htmlEnd: string | undefined;
+  let frontmatter = false;
+  let previousBlank = false;
+  let indented = false;
+  for (const [index, raw] of lines.entries()) {
+    const line = raw.replace(/\r?\n$/, "");
+    const blank = line === "";
+    const wasBlank = previousBlank;
+    previousBlank = blank;
+    if (index === 0 && /^\uFEFF?---\s*$/.test(line)) {
+      frontmatter = true;
+    } else if (frontmatter) {
+      if (/^(---|\.\.\.)\s*$/.test(line)) frontmatter = false;
+    } else if (fence) {
+      const marker = /^ {0,3}(\x60{3,}|~{3,})[ \t]*$/.exec(line)?.[1];
+      if (marker?.startsWith(fence)) {
+        fence = undefined;
+      }
+    } else if (htmlEnd) {
+      if (line.toLowerCase().includes(htmlEnd)) htmlEnd = undefined;
+    } else {
+      const opening = /^ {0,3}(\x60{3,}|~{3,})/.exec(line)?.[1];
+      const html = /<!--|<(pre|script|style|textarea)\b/i.exec(line);
+      if (opening) {
+        fence = opening;
+      } else if (html) {
+        const closing = html[1] ? "</" + html[1].toLowerCase() + ">" : "-->";
+        if (!line.toLowerCase().includes(closing, html.index + html[0].length))
+          htmlEnd = closing;
+      } else if (blank) {
+        if (wasBlank && !indented) continue;
+      } else {
+        indented = /^( {4}|\t)/.test(line);
+        // Only consecutive, identical plain bullets within one list.
+        // Leave checklists and bullets with continuation text or children alone.
+        if (
+          /^[-*] [^\s\[].{20,}$/.test(line) &&
+          line === lines[index + 1]?.replace(/\r?\n$/, "") &&
+          (!lines[index + 2] || /^(?:[-*] |\r?\n)/.test(lines[index + 2]!))
+        ) {
+          continue;
         }
       }
-      keptLines.push(line);
     }
-
-    return keptLines.join("\n").replace(/\n{3,}/g, "\n\n");
-  });
-
-  const finalContent = `${compactedSegments.join("").trim()}\n`;
-  const compressedCharacters = finalContent.trim() ? finalContent.length : 0;
+    kept.push(raw);
+  }
+  const finalContent = kept.join("");
+  const compressedCharacters = finalContent.length;
   const compressedTokens = Math.ceil(compressedCharacters / 4);
   const savedTokens = Math.max(0, originalTokens - compressedTokens);
   const savedPercent =
@@ -204,6 +237,9 @@ export async function auditMultiAgentSurface(options: {
   projectRoot: string;
   claudeHome?: string;
   codexHome?: string;
+  workingDirectory?: string;
+  /** Reuse the audit already performed for a budget over the same scope. */
+  codexAudit?: AuditReport;
 }): Promise<MultiAgentReport> {
   const root = resolve(options.projectRoot);
   const claudeSources: AgentSurfaceFile[] = [];
@@ -485,35 +521,37 @@ export async function auditMultiAgentSurface(options: {
     }
   }
 
-  // 2. OpenAI Codex surface
-  for (const name of ["AGENTS.override.md", "AGENTS.md"]) {
-    await addFile(codexSources, "codex", "guidance", join(root, name));
+  // Project guidance selection, truncation and discovery metadata must agree
+  // with the Codex budget. Config files and skill bodies are not prompt input.
+  const codexAudit =
+    options.codexAudit ??
+    (await auditCodexSurface({
+      projectRoot: root,
+      ...(options.workingDirectory
+        ? { workingDirectory: options.workingDirectory }
+        : {}),
+      ...(options.codexHome
+        ? { codexHome: expandHomePath(options.codexHome) }
+        : {}),
+    }));
+  for (const source of codexAudit.sources) {
+    if (source.estimatedTokens === null) continue;
+    codexSources.push({
+      agent: "codex",
+      kind: "guidance",
+      path: source.path,
+      characters: source.characters,
+      estimatedTokens: source.estimatedTokens,
+    });
   }
-  const codexSkills = [
-    ...(await walkFiles(
-      join(root, ".codex", "skills"),
-      (_p, name) => name === "SKILL.md",
-      4,
-    )),
-    ...(await walkFiles(
-      join(root, ".agents", "skills"),
-      (_p, name) => name === "SKILL.md",
-      4,
-    )),
-  ];
-  for (const file of codexSkills) {
-    await addFile(codexSources, "codex", "skill", file);
-  }
-  if (options.codexHome) {
-    const xHome = expandHomePath(options.codexHome);
-    await addFile(
-      codexSources,
-      "codex",
-      "guidance",
-      join(xHome, "AGENTS.md"),
-      "codex-home",
-      xHome,
-    );
+  for (const skill of codexAudit.skills) {
+    codexSources.push({
+      agent: "codex",
+      kind: "skill",
+      path: skill.path,
+      characters: skill.name.length + skill.descriptionCharacters,
+      estimatedTokens: skill.estimatedDiscoveryTokens,
+    });
   }
 
   // 3. Cursor surface
@@ -607,7 +645,7 @@ export async function auditMultiAgentSurface(options: {
   }
   if (parityStatus === "diverged") {
     recommendations.push(
-      "CLAUDE.md and AGENTS.md have diverged. Run `ctxwise sync` to align instructions across Claude Code and OpenAI Codex.",
+      "CLAUDE.md and AGENTS.md have diverged. Preview `ctxwise sync --dry-run`, then choose `--from agents` or `--from claude`.",
     );
   } else if (parityStatus === "single-agent") {
     const present = hasClaudeMd ? "CLAUDE.md" : "AGENTS.md";
@@ -618,7 +656,7 @@ export async function auditMultiAgentSurface(options: {
   }
   if (potentialSavings > 20) {
     recommendations.push(
-      `Run \`ctxwise sync --compress\` to strip redundant boilerplate and save ~${potentialSavings.toLocaleString("en-US")} tokens per session.`,
+      `Review duplicate bullets and blank lines across guidance files (~${potentialSavings.toLocaleString("en-US")} estimated tokens). Preview root guidance changes with \`ctxwise sync --compress --dry-run\`.`,
     );
   }
 
@@ -650,6 +688,91 @@ export async function auditMultiAgentSurface(options: {
   };
 }
 
+interface ExistingGuidance {
+  content: string;
+  mode: number;
+}
+
+async function readGuidance(
+  path: string,
+): Promise<ExistingGuidance | undefined> {
+  const info = await lstat(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return undefined;
+    throw error;
+  });
+  if (!info) return undefined;
+  if (!info.isFile())
+    throw new Error("Expected a regular guidance file: " + basename(path));
+  const bytes = await readFile(path);
+  if (!isUtf8(bytes))
+    throw new Error("Guidance must be UTF-8: " + basename(path));
+  return { content: bytes.toString("utf8"), mode: info.mode & 0o777 };
+}
+
+async function assertCursorDirectories(root: string): Promise<void> {
+  for (const dir of [join(root, ".cursor"), join(root, ".cursor", "rules")]) {
+    const info = await lstat(dir).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return undefined;
+      throw error;
+    });
+    if (!info) return;
+    if (!info.isDirectory())
+      throw new Error(
+        "Expected a regular Cursor rules directory: " + relative(root, dir),
+      );
+  }
+}
+
+async function backUpGuidance(
+  destination: string,
+  previous: ExistingGuidance,
+): Promise<string> {
+  const first = destination + ".bak";
+  try {
+    await writeFile(first, previous.content, { flag: "wx", mode: 0o600 });
+    return first;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    const unique = first + "." + randomUUID();
+    await writeFile(unique, previous.content, { flag: "wx", mode: 0o600 });
+    return unique;
+  }
+}
+
+async function writeGuidance(
+  destination: string,
+  payload: string,
+  previous?: ExistingGuidance,
+): Promise<void> {
+  if (!previous) {
+    await mkdir(dirname(destination), { recursive: true });
+    await writeFile(destination, payload, { flag: "wx" });
+    return;
+  }
+  // Stage in the same directory so a failed write cannot truncate the original.
+  const temporary = destination + "." + randomUUID() + ".tmp";
+  const handle = await open(temporary, "wx", previous.mode);
+  try {
+    try {
+      await handle.writeFile(payload, "utf8");
+    } finally {
+      await handle.close();
+    }
+    const current = await readGuidance(destination);
+    if (current?.content !== previous.content) {
+      throw new Error(
+        "Guidance changed during sync: " +
+          basename(destination) +
+          ". Review and retry.",
+      );
+    }
+    await rename(temporary, destination);
+  } catch (error) {
+    await unlink(temporary).catch(() => undefined);
+    throw error;
+  }
+}
+
 export async function syncAgentGuidance(options: {
   projectRoot: string;
   from?: "agents" | "claude" | "auto";
@@ -658,86 +781,105 @@ export async function syncAgentGuidance(options: {
   dryRun?: boolean;
 }): Promise<SyncAgentResult> {
   const root = resolve(options.projectRoot);
-  const agentsPath = join(root, "AGENTS.md");
-  const claudePath = join(root, "CLAUDE.md");
-
-  const hasAgents = await exists(agentsPath);
-  const hasClaude = await exists(claudePath);
-
-  let sourcePath: string;
-  let sourceAgent: SupportedAgentId;
-
-  if (options.from === "claude") {
-    if (!hasClaude)
-      throw new Error("CLAUDE.md does not exist in project root.");
-    sourcePath = claudePath;
-    sourceAgent = "claude";
-  } else if (options.from === "agents") {
-    if (!hasAgents)
-      throw new Error("AGENTS.md does not exist in project root.");
-    sourcePath = agentsPath;
-    sourceAgent = "codex";
-  } else {
-    if (hasAgents) {
-      sourcePath = agentsPath;
-      sourceAgent = "codex";
-    } else if (hasClaude) {
-      sourcePath = claudePath;
-      sourceAgent = "claude";
-    } else {
-      throw new Error(
-        "Neither AGENTS.md nor CLAUDE.md found in project root to sync from.",
-      );
-    }
+  const paths = {
+    codex: "AGENTS.md",
+    claude: "CLAUDE.md",
+    cursor: ".cursor/rules/ctxwise.mdc",
+  };
+  const auto = !options.from || options.from === "auto";
+  const sourceAgent =
+    options.from === "claude" ||
+    (auto && !(await exists(join(root, paths.codex))))
+      ? "claude"
+      : "codex";
+  const sourcePath = paths[sourceAgent];
+  const source = await readGuidance(join(root, sourcePath));
+  if (!source) {
+    throw new Error(
+      auto
+        ? "Neither AGENTS.md nor CLAUDE.md found in project root to sync from."
+        : sourcePath + " does not exist in project root.",
+    );
   }
-
-  const rawContent = await readFile(sourcePath, "utf8");
   const compression = options.compress
-    ? compressMarkdownGuidance(rawContent)
-    : {
-        content: rawContent,
-        compressedTokens: Math.ceil(rawContent.length / 4),
-        savedTokens: 0,
-      };
+    ? compressMarkdownGuidance(source.content)
+    : undefined;
+  const content = compression?.content ?? source.content;
+  const targets: SupportedAgentId[] = options.targets?.length
+    ? options.targets
+    : ["claude", "codex"];
+  const cursorHeader =
+    '---\ndescription: Project rules synchronized by CtxWise\nglobs: "**/*"\nalwaysApply: true\n---\n\n';
+  const conflicts: string[] = [];
+  const plan: Array<{
+    destination: string;
+    previous: ExistingGuidance | undefined;
+    payload: string;
+    report: SyncAgentResult["writtenTargets"][number];
+  }> = [];
 
-  const targetAgents: SupportedAgentId[] =
-    options.targets && options.targets.length > 0
-      ? options.targets
-      : (["claude", "codex"] as SupportedAgentId[]);
-
-  const writtenTargets: SyncAgentResult["writtenTargets"] = [];
-
-  for (const target of targetAgents) {
+  // Finish all reads and conflict checks before any directory, backup or file is created.
+  for (const target of new Set(targets)) {
     if (target === sourceAgent && !options.compress) continue;
-    let destination: string;
-    let payload = compression.content;
-
-    if (target === "claude") {
-      destination = claudePath;
-    } else if (target === "codex") {
-      destination = agentsPath;
-    } else {
-      destination = join(root, ".cursor", "rules", "ctxwise.mdc");
-      payload = `---\ndescription: Project rules synchronized by CtxWise\nglobs: "**/*"\nalwaysApply: true\n---\n\n${compression.content}`;
+    if (target === "cursor") await assertCursorDirectories(root);
+    const path = paths[target];
+    const destination = join(root, path);
+    const previous =
+      target === sourceAgent ? source : await readGuidance(destination);
+    const prefix = target === "cursor" ? cursorHeader : "";
+    const payload = prefix + content;
+    const action = !previous
+      ? "create"
+      : previous.content === payload
+        ? "unchanged"
+        : "replace";
+    if (
+      auto &&
+      previous &&
+      action === "replace" &&
+      previous.content !== prefix + source.content
+    ) {
+      conflicts.push(path);
     }
-
-    if (!options.dryRun) {
-      await mkdir(dirname(destination), { recursive: true });
-      await writeFile(destination, payload, "utf8");
-    }
-
-    writtenTargets.push({
-      target,
-      path: relative(root, destination).replaceAll("\\", "/"),
-      estimatedTokens: Math.ceil(payload.length / 4),
-      savedTokens: compression.savedTokens,
+    plan.push({
+      destination,
+      previous,
+      payload,
+      report: {
+        target,
+        path,
+        action,
+        estimatedTokens: Math.ceil(payload.length / 4),
+        savedTokens:
+          action === "unchanged" ? 0 : (compression?.savedTokens ?? 0),
+      },
     });
   }
 
+  if (!options.dryRun) {
+    if (conflicts.length) {
+      throw new Error(
+        "Divergent guidance in " +
+          conflicts.join(", ") +
+          ". Choose --from agents or --from claude before replacing files.",
+      );
+    }
+    for (const item of plan) {
+      if (item.report.action !== "replace" || !item.previous) continue;
+      const backup = await backUpGuidance(item.destination, item.previous);
+      item.report.backupPath = relative(root, backup).replaceAll("\\", "/");
+    }
+    for (const item of plan) {
+      if (item.report.action !== "unchanged") {
+        await writeGuidance(item.destination, item.payload, item.previous);
+      }
+    }
+  }
   return {
-    sourcePath: relative(root, sourcePath).replaceAll("\\", "/"),
-    writtenTargets,
+    sourcePath,
+    writtenTargets: plan.map((item) => item.report),
     dryRun: Boolean(options.dryRun),
+    conflicts,
   };
 }
 
@@ -750,8 +892,15 @@ export function renderMultiAgentReport(report: MultiAgentReport): string {
     const names = count > 0 ? `: ${file.mcpServers.join(", ")}` : "";
     return `${base} (${count} MCP server${count === 1 ? "" : "s"}${names})`;
   };
+  const describeAgent = (name: string, agent: AgentSurfaceSummary) =>
+    `${name} ~${agent.estimatedStartupTokens.toLocaleString("en-US")} tokens (${agent.files} file${agent.files === 1 ? "" : "s"})`;
   const lines = [
-    `CtxWise multi-agent · parity: ${report.parityStatus} · Claude ~${claude.estimatedStartupTokens.toLocaleString("en-US")} tokens (${claude.files} files) · Codex ~${codex.estimatedStartupTokens.toLocaleString("en-US")} tokens (${codex.files} files) · Cursor ~${cursor.estimatedStartupTokens.toLocaleString("en-US")} tokens (${cursor.files} files)`,
+    [
+      `CtxWise multi-agent · parity: ${report.parityStatus}`,
+      describeAgent("Claude", claude),
+      describeAgent("Codex", codex),
+      describeAgent("Cursor", cursor),
+    ].join(" · "),
   ];
 
   if (
