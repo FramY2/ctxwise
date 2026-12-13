@@ -12,6 +12,7 @@ import {
   dirname,
   isAbsolute,
   join,
+  parse as parsePath,
   relative,
   resolve,
   sep,
@@ -310,37 +311,71 @@ function isWithin(root: string, path: string): boolean {
   return !isAbsolute(local) && !/^\.\.(?:[\\/]|$)/.test(local);
 }
 
+const INVALID_CODEX_HOME =
+  "Codex home must be a local directory with an unambiguous path. Specify the target of a link directly.";
+
+// The home is an operator-selected root, which may be on a different drive
+// from the checkout. Validate its local volume and each component before
+// any filesystem lookup. Never accept device paths or alternate streams.
+function localHomePath(input: string): string {
+  if (
+    !input.trim() ||
+    /^[\\/]{2}/.test(input) ||
+    /^[a-z]:(?![\\/])/i.test(input) ||
+    /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(input)
+  )
+    throw new Error(INVALID_CODEX_HOME);
+  const absolute = resolve(input);
+  const { root } = parsePath(absolute);
+  if (process.platform === "win32" ? !/^[a-z]:\\$/i.test(root) : root !== "/")
+    throw new Error(INVALID_CODEX_HOME);
+  let directory = root;
+  for (const component of absolute.slice(root.length).split(sep)) {
+    const name = basename(component);
+    if (
+      !name ||
+      name !== component ||
+      name === "." ||
+      name === ".." ||
+      /[\\/:\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name) ||
+      (process.platform === "win32" &&
+        (/[. ]$/.test(name) ||
+          /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name)))
+    )
+      throw new Error(INVALID_CODEX_HOME);
+    const child = resolve(directory, name);
+    if (!child.startsWith(join(directory, sep)) || dirname(child) !== directory)
+      throw new Error(INVALID_CODEX_HOME);
+    directory = child;
+  }
+  return directory;
+}
+
 // The operator chooses the home independently of the project. Its parent
 // may have platform aliases (e.g. /var on macOS), but a redirected home
 // must not select a different tree or a different user's sibling skills.
 async function checkedCodexHome(
   input: string,
 ): Promise<{ home?: string; userRoot?: string }> {
-  const invalid =
-    "Codex home must be a local directory, not a filesystem root or a symbolic link.";
-  if (!input.trim() || input.includes("\0") || /^[\\/]{2}/.test(input)) {
-    throw new Error(invalid);
-  }
-  const selected = resolve(input);
+  const selected = localHomePath(input);
   const parent = dirname(selected);
-  if (selected === parent || /^[\\/]{2}/.test(selected))
-    throw new Error(invalid);
   const info = await lstat(selected).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return undefined;
-    throw new Error(invalid);
+    throw new Error(INVALID_CODEX_HOME);
   });
   // Keep the caller's spelling of the parent for overlapping project and
   // user skill roots (notably short Windows paths and macOS /var aliases).
   // User-level .agents/skills can exist before Codex creates its own home.
   if (!info) return { userRoot: parent };
-  if (!info.isDirectory() || info.isSymbolicLink()) throw new Error(invalid);
+  if (!info.isDirectory() || info.isSymbolicLink())
+    throw new Error(INVALID_CODEX_HOME);
   const directory = await realpath(selected);
   const expectedParent = await realpath(parent);
   if (
     !directory.startsWith(join(expectedParent, sep)) ||
     dirname(directory) !== expectedParent
   ) {
-    throw new Error(invalid);
+    throw new Error(INVALID_CODEX_HOME);
   }
   return { home: directory, userRoot: parent };
 }

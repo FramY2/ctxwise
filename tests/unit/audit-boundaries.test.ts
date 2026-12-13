@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
 import { mkdir, open, symlink, writeFile } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { join, parse, relative } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { auditCodexSurface } from "../../src/audit.js";
 import { withTempDir } from "../support/temp.js";
@@ -11,6 +11,34 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 });
 
 describe("Codex audit directory boundaries", () => {
+  it("rejects ambiguous home names and volume roots before any discovery", async () => {
+    await withTempDir("ctxwise-audit-invalid-", async (projectRoot) => {
+      for (const codexHome of [
+        join(projectRoot, "control\nname"),
+        join(projectRoot, "folder\u202Ecodex"),
+        join(projectRoot, "config.toml:stream"),
+        parse(projectRoot).root,
+        "//server/share/folder",
+        "C:drive-relative",
+      ]) {
+        await expect(
+          auditCodexSurface({ projectRoot, codexHome }),
+        ).rejects.toThrow(/Codex home must be/);
+      }
+    });
+  });
+  it("supports normalized Unicode home names and direct local children", async () => {
+    await withTempDir("ctxwise-audit-unicode-", async (projectRoot) => {
+      const home = join(projectRoot, "Codex di José (開発)");
+      await mkdir(home);
+      await writeFile(join(home, "config.toml"), "[mcp_servers.real]\n");
+      const report = await auditCodexSurface({
+        projectRoot,
+        codexHome: home + "/sub/..",
+      });
+      expect(report.mcpServers).toEqual(["real"]);
+    });
+  });
   it("uses nonblocking, no-follow reads where available and closes file handles", async () => {
     await withTempDir("ctxwise-audit-open-", async (root) => {
       const home = join(root, "home");
