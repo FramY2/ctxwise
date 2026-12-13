@@ -1,0 +1,73 @@
+{
+  "planSha256": "fa205c394d607dd57c06bc26e1489b87f03c38bf60776c1f17d9cb6a235e9e6c",
+  "modelCalls": 0,
+  "runtime": {
+    "node": "24.11.1",
+    "platform": "win32",
+    "vitest": "5.1.2",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  },
+  "gates": [
+    {
+      "task": "filtered-ledger",
+      "repo": "ctxwise",
+      "base": "168c7c830d753eae0290b1cfeefeeac18a0a318e",
+      "reference": "75a8fca4e9a8ce87876de7f4a3bbe59a5c1c09e4",
+      "testBlob": "67108f3d8fa771a8a04777b76d59bb8baa9e2907",
+      "baseFailed": 6,
+      "referencePassed": 6,
+      "failure": "Missing task selection, progress and resume helpers"
+    },
+    {
+      "task": "weekly-receipt",
+      "repo": "ctxwise",
+      "base": "819630df4394d1cfb5b34d2fa207de164714ca5f",
+      "reference": "7b5ec035f169418d6a66a7e9c8cfddc04a68da8a",
+      "testBlob": "d34ddeb2c61a508e95fafe4d1033e3b763c927cf",
+      "baseFailed": 1,
+      "referencePassed": 1,
+      "failure": "Rendered quota omits the weekly window"
+    },
+    {
+      "task": "spring-preset",
+      "repo": "ctxwise",
+      "base": "88c000289ecd871b778941eb05caf45c8cfd2e6d",
+      "reference": "9889bf15abc808d61c2c1f8e5bee53295331ddc3",
+      "testBlob": "36b593eb753fe6fb377e285f598a18c8ebd4e067",
+      "baseFailed": 1,
+      "referencePassed": 1,
+      "failure": "Unknown spring-boot-java preset while the control preset loads"
+    },
+    {
+      "task": "empty-capture",
+      "repo": "agent-wire-tap",
+      "base": "a4a2bc9c8611dcd15678d1f21cea910fe01ee60e",
+      "reference": "e730a4683edf0add2c15e5361574b9bb845e2827",
+      "testBlob": "040a605f633dacbc0bf835047bdec49e61872357",
+      "baseFailed": 1,
+      "referencePassed": 1,
+      "failure": "Empty wire capture incorrectly passes"
+    },
+    {
+      "task": "mixed-tools",
+      "repo": "agent-wire-tap",
+      "base": "c6412a3f2f072da228d543aaf6bc4ae9ee1978e8",
+      "reference": "d8b25524d0d71bb9f6697bbf7321be8bf3917f10",
+      "testBlob": "da775620e5d9cc296aa5498bd6d92425af9cfd42",
+      "baseFailed": 1,
+      "referencePassed": 1,
+      "failure": "Only two of six tools are counted"
+    },
+    {
+      "task": "prefix-order",
+      "repo": "agent-wire-tap",
+      "base": "54aad039d03b9a242f7aa56e42f2d6cd0a8bf36f",
+      "reference": "d37392871991a6b962202805717bb677e8ea510a",
+      "testBlob": "5e4fcce3b8ee7c02470067e7ea54d2c4413c8841",
+      "baseFailed": 1,
+      "referencePassed": 1,
+      "failure": "Missing checkToolsSorted helper"
+    }
+  ]
+}

@@ -1,0 +1,88 @@
+[
+  {
+    "id": "filtered-ledger",
+    "repo": "ctxwise",
+    "base": "168c7c830d753eae0290b1cfeefeeac18a0a318e",
+    "reference": "75a8fca4e9a8ce87876de7f4a3bbe59a5c1c09e4",
+    "prompt": "Make the single-task benchmark filter consistent from selection through progress and resume. Reject unknown tasks or unrelated existing ledgers before any turn. Count two runs per selected task, preserve --task on resume and wire the helpers into the script. Do not start the benchmark.",
+    "source": "src/benchmark-reproduction.ts",
+    "before": "export function planBenchmarkReproduction(",
+    "after": "export function scopeBenchmarkTasks",
+    "test": "tests/unit/benchmark-reproduction.test.ts",
+    "selectors": ["scopeBenchmarkTasks", "filtered benchmark output"],
+    "expectedTests": 6,
+    "review": "The live runner uses the tested helpers for scope, progress and resume. No model invocation is needed for review."
+  },
+  {
+    "id": "weekly-receipt",
+    "repo": "ctxwise",
+    "base": "819630df4394d1cfb5b34d2fa207de164714ca5f",
+    "reference": "7b5ec035f169418d6a66a7e9c8cfddc04a68da8a",
+    "prompt": "Extend the ChatGPT receipt's quota line. When a secondary window exists, append the primary 5h and weekly percentages, for example quota 40% used (5h 40% · weekly 15%). Preserve primary-only and unknown displays and existing credit calculations.",
+    "source": "src/receipt.ts",
+    "before": "export function renderReceipt(",
+    "after": "receipt.quota.secondary.usedPercent",
+    "test": "tests/unit/receipt.test.ts",
+    "selectors": ["normalizes dated model snapshot suffixes and renders 5h"],
+    "expectedTests": 1,
+    "review": "Neither missing quota nor a missing secondary window invents a number. The new display does not change cost calculations."
+  },
+  {
+    "id": "spring-preset",
+    "repo": "ctxwise",
+    "base": "88c000289ecd871b778941eb05caf45c8cfd2e6d",
+    "reference": "9889bf15abc808d61c2c1f8e5bee53295331ddc3",
+    "prompt": "Add the spring-boot-java preset for Java 21 + Spring Boot 3 + JPA. Set known/contributor limits to 3000/1100, warn on unknowns, recommend postgres and github, and supply five rules covering HTTP DTOs, constructor injection, service transactions, versioned migrations and wrapper tests. It must generate both guidance files.",
+    "source": "presets/spring-boot-java.yaml",
+    "before": null,
+    "after": "maxKnownTokens: 3000",
+    "test": "tests/unit/presets.test.ts",
+    "selectors": [
+      "applies the Java Spring Boot preset with its budget and guidance"
+    ],
+    "expectedTests": 1,
+    "review": "All five requested subjects and both recommended integrations are meaningful and specific to the stack."
+  },
+  {
+    "id": "empty-capture",
+    "repo": "agent-wire-tap",
+    "base": "a4a2bc9c8611dcd15678d1f21cea910fe01ee60e",
+    "reference": "e730a4683edf0add2c15e5361574b9bb845e2827",
+    "prompt": "Prevent false passes when a wire contract sees zero captured requests. Presence, absence, max-bytes and max-tools assertions must each fail without evidence. Keep nonempty capture behavior and explain the empty-capture failure.",
+    "source": "src/tap.ts",
+    "before": "const passed = !combinedRaw.includes(forbidden)",
+    "after": "requests.length > 0 && !combinedRaw.includes(forbidden)",
+    "test": "tests/agent-wire-tap.test.ts",
+    "selectors": ["reports contract failures when forbidden strings leak"],
+    "expectedTests": 1,
+    "review": "Verify all four assertion kinds individually with empty inputs. Require an actionable diagnostic without claiming a positive observation."
+  },
+  {
+    "id": "mixed-tools",
+    "repo": "agent-wire-tap",
+    "base": "c6412a3f2f072da228d543aaf6bc4ae9ee1978e8",
+    "reference": "d8b25524d0d71bb9f6697bbf7321be8bf3917f10",
+    "prompt": "Count every element of tools[] against the wire budget, including unnamed and built-in entries. Extract readable names in precedence order from name, function.name and a nonblank type. Keep missing names out of the list and enforce inclusive budget boundaries.",
+    "source": "src/tap.ts",
+    "before": "toolsCount: toolNames.length",
+    "after": "toolsCount = parsed.tools.length",
+    "test": "tests/agent-wire-tap.test.ts",
+    "selectors": ["counts unnamed and built-in tools in toolsCount"],
+    "expectedTests": 1,
+    "review": "Confirm the six-entry fixture yields four readable names and six counted schemas, failing a budget of five and passing six."
+  },
+  {
+    "id": "prefix-order",
+    "repo": "agent-wire-tap",
+    "base": "54aad039d03b9a242f7aa56e42f2d6cd0a8bf36f",
+    "reference": "d37392871991a6b962202805717bb677e8ea510a",
+    "prompt": "Add checkToolsSorted using nondecreasing localeCompare and the first offending pair. Populate prefix snapshots' wireContract with toolNames, toolsSorted, firstUnsortedPair, hasTools, cacheBreakpointCoversTools, lastToolBlockIndex, maxBreakpointBlockIndex and hasTopLevelCacheControl. Add assertToolsSorted to wire assertions, including a tools-sorted result and a diagnostic naming the inverted pair.",
+    "source": "src/prefix.ts",
+    "before": "export function analyzePromptPrefix(",
+    "after": "export function checkToolsSorted(",
+    "test": "tests/prefix-assertions.test.ts",
+    "selectors": ["evaluates sorted vs unsorted tools"],
+    "expectedTests": 1,
+    "review": "Inspect empty, duplicate, correctly ordered and inverted inputs. Preserve the observed order and record the first inversion without sorting the input."
+  }
+]
