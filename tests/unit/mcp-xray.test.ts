@@ -278,8 +278,8 @@ describe("MCP Schema X-Ray and Tree-Shaker", () => {
 
       const inspectReport = await pruneMcpServers({ projectRoot });
       expect(inspectReport.mode).toBe("inspect");
-      expect(inspectReport.candidateServers).toContain("heavy_github");
-      expect(inspectReport.candidateServers).toContain("heavy_postgres");
+      expect(inspectReport.candidateServers).toEqual([]);
+      expect(inspectReport.estimatedSavedTokens).toBeNull();
 
       const dryRunReport = await pruneMcpServers({
         projectRoot,
@@ -306,11 +306,9 @@ describe("MCP Schema X-Ray and Tree-Shaker", () => {
         "heavy_postgres",
       ]);
       expect(liveReport.modifiedFiles).toHaveLength(2);
-      expect(liveReport.modifiedFiles[0]?.backupPath).toBe(
-        `${mcpJsonPath}.bak`,
-      );
+      expect(liveReport.modifiedFiles[0]?.backupPath).toBe(".mcp.json.bak");
       expect(liveReport.modifiedFiles[1]?.backupPath).toBe(
-        `${codexTomlPath}.bak`,
+        ".codex/config.toml.bak",
       );
 
       const updatedMcp = JSON.parse(await readFile(mcpJsonPath, "utf8")) as {
@@ -397,7 +395,7 @@ describe("MCP Schema X-Ray and Tree-Shaker", () => {
 });
 
 describe("generateMcpDietWrapperSnippet", () => {
-  it("wraps stdio servers with default @framy2/mcp-diet@0.2.0 flags and skips HTTP/already-wrapped servers", () => {
+  it("wraps stdio servers with default @framy2/mcp-diet@0.3.1 flags and skips HTTP/already-wrapped servers", () => {
     const declarations: McpServerDeclaration[] = [
       {
         name: "github",
@@ -428,7 +426,7 @@ describe("generateMcpDietWrapperSnippet", () => {
         command: "npx",
         args: [
           "-y",
-          "@framy2/mcp-diet@0.2.0",
+          "@framy2/mcp-diet@0.3.1",
           "--max-desc",
           "120",
           "--",
@@ -466,7 +464,7 @@ describe("generateMcpDietWrapperSnippet", () => {
       command: "npx",
       args: [
         "-y",
-        "@framy2/mcp-diet@0.2.0",
+        "@framy2/mcp-diet@0.3.1",
         "--max-desc",
         "160",
         "--max-result-kb",
@@ -485,7 +483,7 @@ describe("generateMcpDietWrapperSnippet", () => {
       command: "npx",
       args: [
         "-y",
-        "@framy2/mcp-diet@0.2.0",
+        "@framy2/mcp-diet@0.3.1",
         "--max-desc",
         "160",
         "--max-result-kb",
@@ -551,7 +549,7 @@ describe("generateMcpDietWrapperSnippet", () => {
       maxResultKb: 256,
       redactSecrets: false,
       readOnly: true,
-      mcpDietPackage: "@framy2/mcp-diet@0.2.0",
+      mcpDietPackage: "@framy2/mcp-diet@0.3.1",
       containerKey: "servers",
       serverNames: [
         "docs",
@@ -575,7 +573,7 @@ describe("generateMcpDietWrapperSnippet", () => {
       command: "npx",
       args: [
         "-y",
-        "@framy2/mcp-diet@0.2.0",
+        "@framy2/mcp-diet@0.3.1",
         "--max-desc",
         "90",
         "--max-result-kb",
@@ -590,7 +588,7 @@ describe("generateMcpDietWrapperSnippet", () => {
 
     expect(snippet.mcpServers.unrelated_flag?.args).toEqual([
       "-y",
-      "@framy2/mcp-diet@0.2.0",
+      "@framy2/mcp-diet@0.3.1",
       "--max-desc",
       "90",
       "--max-result-kb",

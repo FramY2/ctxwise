@@ -17,11 +17,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [20, 22, 24]
+        node: [22, 24]
 
     steps:
       - name: Check out source
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
@@ -57,3 +60,11 @@ jobs:
       - name: Inspect npm package contents
         if: matrix.node == 24
         run: npm pack --dry-run
+
+      - name: Exercise the composite Action from this checkout
+        if: matrix.node == 24 && github.event_name == 'pull_request'
+        uses: ./
+        with:
+          impact-base: ${{ github.event.pull_request.base.sha }}
+          impact-head: HEAD
+          fail-on-regression: "true"

@@ -1,13 +1,21 @@
+import { randomUUID } from "node:crypto";
 import {
   spawn,
   type ChildProcess,
   type SpawnOptions,
 } from "node:child_process";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
-import { parse as parseToml } from "smol-toml";
+import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
+import { closeStdioChild } from "./stdio-child.js";
+import {
+  isMcpIdentifier,
+  publicMcpName,
+  readMcpManifest,
+  type McpManifestPage,
+} from "./mcp-manifest.js";
 
 import {
   resolveSpawnInvocation,
@@ -29,6 +37,8 @@ export interface McpServerDeclaration {
   url?: string;
   /** Extra environment variables merged over `process.env` when probing. */
   env?: Record<string, string>;
+  /** Existing Codex env_vars are names, never values. */
+  envVars?: string[];
   /** Working directory for the server process (resolved against the project root). */
   cwd?: string;
 }
@@ -53,14 +63,33 @@ export interface McpToolSchemaMetric {
   bloated: boolean;
 }
 
-export interface McpXrayReport {
-  provenance: "estimated";
-  serversDeclared: McpServerDeclaration[];
+export interface McpObservation {
+  server: string;
+  status: "unprobed" | "failed" | "timeout" | "measured" | "partial";
+  toolCount: number | null;
+}
+
+export interface McpEvidence {
+  tools: McpToolSchemaMetric[];
+  observations: McpObservation[];
+}
+
+interface McpReportEvidence {
+  provenance: "estimated" | "unknown";
+  coverage: "unknown" | "partial" | "complete";
+  observations: McpObservation[];
+  serversDeclared: Pick<
+    McpServerDeclaration,
+    "name" | "source" | "transport"
+  >[];
+}
+
+export interface McpXrayReport extends McpReportEvidence {
   toolsAnalyzed: McpToolSchemaMetric[];
-  totalSchemaCharacters: number;
-  estimatedTotalSchemaTokens: number;
+  totalSchemaCharacters: number | null;
+  estimatedTotalSchemaTokens: number | null;
   bloatedTools: McpToolSchemaMetric[];
-  treeShakePotentialTokens: number;
+  treeShakePotentialTokens: number | null;
   recommendations: string[];
 }
 
@@ -71,16 +100,14 @@ export interface McpPruneFileChange {
   dryRun: boolean;
 }
 
-export interface McpPruneReport {
-  provenance: "estimated";
+export interface McpPruneReport extends McpReportEvidence {
   mode: "inspect" | "prune";
   dryRun: boolean;
-  serversDeclared: McpServerDeclaration[];
   candidateServers: string[];
   disabledServers: string[];
   modifiedFiles: McpPruneFileChange[];
   bloatedTools: McpToolSchemaMetric[];
-  estimatedSavedTokens: number;
+  estimatedSavedTokens: number | null;
   recommendations: string[];
 }
 
@@ -256,6 +283,9 @@ function buildDeclaration(
         .map((item) => substituteWorkspaceVariables(item, root))
     : undefined;
   const env = readStringRecord(record.env, root);
+  const envVars = Array.isArray(record.env_vars)
+    ? record.env_vars.filter((key): key is string => typeof key === "string")
+    : [];
   const cwd = resolveServerCwd(record.cwd, root);
   return {
     name,
@@ -265,6 +295,7 @@ function buildDeclaration(
     ...(args ? { args } : {}),
     ...(url ? { url } : {}),
     ...(env ? { env } : {}),
+    ...(envVars.length ? { envVars } : {}),
     ...(cwd ? { cwd } : {}),
   };
 }
@@ -404,103 +435,55 @@ export function analyzeMcpToolsPayload(
   payload: unknown,
   defaultServer = "default",
 ): McpToolSchemaMetric[] {
-  const toolsArray: Array<{ server: string; tool: Record<string, unknown> }> =
-    [];
-
-  if (Array.isArray(payload)) {
-    for (const item of payload) {
-      if (item && typeof item === "object") {
-        toolsArray.push({
-          server: defaultServer,
-          tool: item as Record<string, unknown>,
-        });
-      }
-    }
-  } else if (payload && typeof payload === "object") {
-    const record = payload as Record<string, unknown>;
-    if (Array.isArray(record.tools)) {
-      for (const item of record.tools) {
-        if (item && typeof item === "object") {
-          toolsArray.push({
-            server:
-              typeof record.server === "string" ? record.server : defaultServer,
-            tool: item as Record<string, unknown>,
-          });
-        }
-      }
-    } else if (
-      record.result &&
-      typeof record.result === "object" &&
-      Array.isArray((record.result as Record<string, unknown>).tools)
-    ) {
-      const resultTools = (record.result as Record<string, unknown>)
-        .tools as unknown[];
-      for (const item of resultTools) {
-        if (item && typeof item === "object") {
-          toolsArray.push({
-            server: defaultServer,
-            tool: item as Record<string, unknown>,
-          });
-        }
-      }
-    } else if (record.servers && typeof record.servers === "object") {
-      for (const [serverName, serverData] of Object.entries(
-        record.servers as Record<string, unknown>,
-      )) {
-        for (const metric of analyzeMcpToolsPayload(serverData, serverName)) {
-          toolsArray.push({
-            server: serverName,
-            tool: {
-              name: metric.name,
-              _precomputed: metric,
-            },
-          });
-        }
-      }
-    }
+  let pages: McpManifestPage[];
+  try {
+    pages = readMcpManifest(payload, defaultServer);
+  } catch {
+    // Preserve the legacy array-only API. Reports use collectMcpEvidence
+    // to distinguish malformed input from a measured empty catalog.
+    return [];
   }
+  return measurePages(pages);
+}
 
+function measurePages(pages: McpManifestPage[]): McpToolSchemaMetric[] {
   const metrics: McpToolSchemaMetric[] = [];
-  for (const entry of toolsArray) {
-    if (entry.tool._precomputed) {
-      metrics.push(entry.tool._precomputed as McpToolSchemaMetric);
-      continue;
+  for (const { server, tools } of pages) {
+    for (const tool of tools) {
+      const name = typeof tool.name === "string" ? tool.name : "unnamed_tool";
+      const description =
+        typeof tool.description === "string" ? tool.description : "";
+      const inputSchema = tool.inputSchema ?? tool.parameters ?? {};
+      const serialized = JSON.stringify({
+        name,
+        description,
+        inputSchema,
+      });
+      const properties =
+        inputSchema &&
+        typeof inputSchema === "object" &&
+        (inputSchema as Record<string, unknown>).properties &&
+        typeof (inputSchema as Record<string, unknown>).properties === "object"
+          ? Object.keys(
+              (inputSchema as Record<string, unknown>).properties as Record<
+                string,
+                unknown
+              >,
+            ).length
+          : 0;
+      const schemaCharacters = serialized.length;
+      const estimatedTokens = Math.ceil(schemaCharacters / 4);
+      metrics.push({
+        server,
+        name,
+        descriptionCharacters: description.length,
+        schemaCharacters,
+        propertyCount: properties,
+        estimatedTokens,
+        bloated: estimatedTokens >= 250 || properties >= 12,
+      });
     }
-    const name =
-      typeof entry.tool.name === "string" ? entry.tool.name : "unnamed_tool";
-    const description =
-      typeof entry.tool.description === "string" ? entry.tool.description : "";
-    const inputSchema = entry.tool.inputSchema ?? entry.tool.parameters ?? {};
-    const serialized = JSON.stringify({
-      name,
-      description,
-      inputSchema,
-    });
-    const properties =
-      inputSchema &&
-      typeof inputSchema === "object" &&
-      (inputSchema as Record<string, unknown>).properties &&
-      typeof (inputSchema as Record<string, unknown>).properties === "object"
-        ? Object.keys(
-            (inputSchema as Record<string, unknown>).properties as Record<
-              string,
-              unknown
-            >,
-          ).length
-        : 0;
-    const schemaCharacters = serialized.length;
-    const estimatedTokens = Math.ceil(schemaCharacters / 4);
-    metrics.push({
-      server: entry.server,
-      name,
-      descriptionCharacters: description.length,
-      schemaCharacters,
-      propertyCount: properties,
-      estimatedTokens,
-      bloated: estimatedTokens >= 250 || properties >= 12,
-    });
   }
-
   return metrics.sort(
     (a, b) =>
       b.estimatedTokens - a.estimatedTokens || a.name.localeCompare(b.name),
@@ -536,19 +519,33 @@ const MCP_PROTOCOL_VERSION = "2024-11-05";
  * → `tools/list` (id 2) → resolve on the id 2 response. The child always runs
  * with `shell: false`; on Windows the command is first resolved to a native
  * executable or `node <entry-script>` (see `resolveSpawnInvocation`). Any
- * failure, error response, or timeout yields `[]` and the child is killed.
+ * failure, error response, or timeout yields `[]` after bounded shutdown.
  */
 export async function probeStdioMcpServer(
   declaration: McpServerDeclaration,
   timeoutOrOptions: number | ProbeStdioOptions = 2500,
 ): Promise<McpToolSchemaMetric[]> {
+  return (await observeStdioServer(declaration, timeoutOrOptions)).tools;
+}
+
+interface ObservedTools {
+  status: McpObservation["status"];
+  tools: McpToolSchemaMetric[];
+}
+
+async function observeStdioServer(
+  declaration: McpServerDeclaration,
+  timeoutOrOptions: number | ProbeStdioOptions,
+): Promise<ObservedTools> {
   const options: ProbeStdioOptions =
     typeof timeoutOrOptions === "number"
       ? { timeoutMs: timeoutOrOptions }
       : timeoutOrOptions;
   const timeoutMs = options.timeoutMs ?? 2500;
   const command = declaration.command;
-  if (declaration.transport !== "stdio" || !command) return [];
+  if (declaration.transport !== "stdio")
+    return { status: "unprobed", tools: [] };
+  if (!command) return { status: "failed", tools: [] };
   const args = declaration.args ?? [];
 
   const env: Record<string, string> = {};
@@ -571,55 +568,34 @@ export async function probeStdioMcpServer(
       },
     );
   } catch {
-    return [];
+    return { status: "failed", tools: [] };
   }
   // Never fall back to a shell: an unresolvable Windows command fails closed.
-  if (invocation.source === "unresolved") return [];
+  if (invocation.source === "unresolved")
+    return { status: "failed", tools: [] };
 
   const spawnImpl =
     options.spawnImpl ??
     ((cmd: string, cmdArgs: string[], spawnOptions: SpawnOptions) =>
       spawn(cmd, cmdArgs, spawnOptions));
 
-  return new Promise<McpToolSchemaMetric[]>((resolveProbe) => {
+  return new Promise<ObservedTools>((resolveProbe) => {
     let settled = false;
     let child: ChildProcess | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
-    const finish = (result: McpToolSchemaMetric[]) => {
+    const finish = (
+      status: McpObservation["status"],
+      tools: McpToolSchemaMetric[] = [],
+    ) => {
+      const result = { status, tools };
       if (settled) return;
       settled = true;
       if (timer) clearTimeout(timer);
-      try {
-        child?.stdin?.end();
-      } catch {
-        // already closed
-      }
-      const running =
-        child !== undefined &&
-        child.pid !== undefined &&
-        child.exitCode === null &&
-        child.signalCode === null;
-      if (!running) {
-        resolveProbe(result);
-        return;
-      }
-      // Resolve only once the child has actually exited (bounded), so no
-      // probe outlives the call or keeps its cwd locked on Windows.
-      const grace = setTimeout(() => resolveProbe(result), 1500);
-      child!.once("exit", () => {
-        clearTimeout(grace);
-        resolveProbe(result);
-      });
-      try {
-        child!.kill();
-      } catch {
-        clearTimeout(grace);
-        resolveProbe(result);
-      }
+      void closeStdioChild(child).then(() => resolveProbe(result));
     };
 
-    timer = setTimeout(() => finish([]), timeoutMs);
+    timer = setTimeout(() => finish("timeout"), timeoutMs);
 
     try {
       child = spawnImpl(invocation.command, invocation.args, {
@@ -630,7 +606,7 @@ export async function probeStdioMcpServer(
         ...(cwd ? { cwd } : {}),
       });
     } catch {
-      finish([]);
+      finish("failed");
       return;
     }
 
@@ -640,14 +616,14 @@ export async function probeStdioMcpServer(
         child?.stdin?.write(`${JSON.stringify(message)}\n`);
         return true;
       } catch {
-        finish([]);
+        finish("failed");
         return false;
       }
     };
 
-    child.on("error", () => finish([]));
-    child.on("close", () => finish([]));
-    child.stdin?.on("error", () => finish([]));
+    child.on("error", () => finish("failed"));
+    child.on("close", () => finish("failed"));
+    child.stdin?.on("error", () => finish("failed"));
 
     let initialized = false;
     let buffer = "";
@@ -670,7 +646,7 @@ export async function probeStdioMcpServer(
       }
       if (message.id === 1 && !initialized) {
         if (!message.result || message.error) {
-          finish([]);
+          finish("failed");
           return;
         }
         initialized = true;
@@ -679,11 +655,29 @@ export async function probeStdioMcpServer(
         return;
       }
       if (message.id === 2 && initialized) {
-        finish(
-          message.result && !message.error
-            ? analyzeMcpToolsPayload(message, declaration.name)
-            : [],
-        );
+        try {
+          if (
+            !message.result ||
+            message.error ||
+            Array.isArray(message.result) ||
+            typeof message.result !== "object" ||
+            !("tools" in message.result)
+          ) {
+            finish("failed");
+            return;
+          }
+          // Do not let a server override its identity via payload metadata.
+          const pages = readMcpManifest(
+            { result: message.result },
+            declaration.name,
+          );
+          finish(
+            pages[0]?.partial ? "partial" : "measured",
+            measurePages(pages),
+          );
+        } catch {
+          finish("failed");
+        }
       }
     };
 
@@ -717,45 +711,155 @@ export async function probeStdioMcpServer(
   });
 }
 
+/** Collect evidence without starting a process unless explicitly requested.
+ * Named snapshots take precedence over a live probe of the same declaration. */
+export async function collectMcpEvidence(
+  declarations: readonly McpServerDeclaration[],
+  options: ProbeStdioOptions & {
+    schemaPayload?: unknown;
+    probeStdio?: boolean;
+  } = {},
+): Promise<McpEvidence> {
+  const observations: McpObservation[] = [];
+  const tools: McpToolSchemaMetric[] = [];
+  const pages =
+    options.schemaPayload === undefined
+      ? []
+      : readMcpManifest(options.schemaPayload, "schema-file");
+  const pending = new Map(pages.map((page) => [page.server, page]));
+  function add(server: string, result: ObservedTools) {
+    tools.push(...result.tools);
+    const { status } = result;
+    observations.push({
+      server,
+      status,
+      toolCount:
+        status === "measured" || status === "partial"
+          ? result.tools.length
+          : null,
+    });
+  }
+  function applyPage(page: McpManifestPage) {
+    add(page.server, {
+      status: page.partial ? "partial" : "measured",
+      tools: measurePages([page]),
+    });
+    pending.delete(page.server);
+  }
+  for (const declaration of declarations) {
+    const page = pending.get(declaration.name);
+    if (page) applyPage(page);
+    else if (options.probeStdio)
+      add(declaration.name, await observeStdioServer(declaration, options));
+    else add(declaration.name, { status: "unprobed", tools: [] });
+  }
+  for (const page of pending.values()) applyPage(page);
+  return { observations, tools };
+}
+
+function reportEvidence(
+  declarations: McpServerDeclaration[],
+  tools: McpToolSchemaMetric[],
+  observations?: McpObservation[],
+): McpReportEvidence {
+  const counts = new Map<string, number>();
+  for (const tool of tools)
+    counts.set(tool.server, (counts.get(tool.server) ?? 0) + 1);
+  const rows = observations
+    ? [...observations]
+    : [...counts].map(([server, toolCount]) => ({
+        server,
+        toolCount,
+        status: "measured" as const,
+      }));
+  const missing = new Map<string, number>();
+  for (const row of rows)
+    missing.set(row.server, (missing.get(row.server) ?? 0) + 1);
+  for (const { name } of declarations) {
+    const count = missing.get(name) ?? 0;
+    if (count) missing.set(name, count - 1);
+    else rows.push({ server: name, status: "unprobed", toolCount: null });
+  }
+  const complete =
+    rows.length > 0 && rows.every((row) => row.status === "measured");
+  const anyObserved = rows.some(
+    (row) => row.status === "measured" || row.status === "partial",
+  );
+  return {
+    coverage: complete ? "complete" : anyObserved ? "partial" : "unknown",
+    provenance: complete ? "estimated" : "unknown",
+    observations: rows.map(({ server, status, toolCount }) => ({
+      server: publicMcpName(server),
+      status,
+      toolCount,
+    })),
+    serversDeclared: declarations.map(({ name, transport, source }) => ({
+      name: publicMcpName(name),
+      transport,
+      source,
+    })),
+  };
+}
+
+function publicMetric(metric: McpToolSchemaMetric): McpToolSchemaMetric {
+  const {
+    name,
+    server,
+    descriptionCharacters,
+    schemaCharacters,
+    propertyCount,
+    estimatedTokens,
+    bloated,
+  } = metric;
+  return {
+    name: publicMcpName(name),
+    server: publicMcpName(server),
+    descriptionCharacters,
+    schemaCharacters,
+    propertyCount,
+    estimatedTokens,
+    bloated,
+  };
+}
+
 export function buildMcpXrayReport(input: {
   declarations: McpServerDeclaration[];
   tools: McpToolSchemaMetric[];
+  observations?: McpObservation[];
 }): McpXrayReport {
-  const totalSchemaCharacters = input.tools.reduce(
-    (sum, tool) => sum + tool.schemaCharacters,
-    0,
+  const evidence = reportEvidence(
+    input.declarations,
+    input.tools,
+    input.observations,
   );
-  const estimatedTotalSchemaTokens = input.tools.reduce(
-    (sum, tool) => sum + tool.estimatedTokens,
-    0,
-  );
-  const bloatedTools = input.tools.filter((tool) => tool.bloated);
-  const treeShakePotentialTokens = bloatedTools.reduce(
-    (sum, tool) => sum + tool.estimatedTokens,
-    0,
-  );
-
+  const complete = evidence.coverage === "complete";
+  const toolsAnalyzed = input.tools
+    .map(publicMetric)
+    .sort((a, b) => b.estimatedTokens - a.estimatedTokens);
+  const bloatedTools = toolsAnalyzed.filter((tool) => tool.bloated);
+  const totalSchemaCharacters = complete
+    ? toolsAnalyzed.reduce((sum, t) => sum + t.schemaCharacters, 0)
+    : null;
+  const estimatedTotalSchemaTokens = complete
+    ? toolsAnalyzed.reduce((sum, t) => sum + t.estimatedTokens, 0)
+    : null;
+  const treeShakePotentialTokens = complete
+    ? bloatedTools.reduce((sum, t) => sum + t.estimatedTokens, 0)
+    : null;
   const recommendations: string[] = [];
-  if (bloatedTools.length > 0) {
+  if (!complete)
     recommendations.push(
-      `Tree-shake ${bloatedTools.length} heavy MCP tool ${bloatedTools.length === 1 ? "schema" : "schemas"} to save ~${treeShakePotentialTokens.toLocaleString("en-US")} startup tokens per turn.`,
+      "Schema totals are unknown. Supply complete named snapshots with --schema-file or use --probe-stdio for trusted local servers.",
     );
-  }
-  if (input.declarations.length > 0 && input.tools.length === 0) {
+  if (bloatedTools.length)
     recommendations.push(
-      "Pass --schema-file <tools.json> or --probe-stdio to measure live tool-schema token weights from configured MCP servers.",
+      "Review heavy tools against the capabilities your tasks require before removing any.",
     );
-  }
-  if (estimatedTotalSchemaTokens > 3000) {
-    recommendations.push(
-      "Split MCP servers into task-specific profiles (.mcp.json / Codex profiles) instead of loading all tools globally.",
-    );
-  }
-
+  if (estimatedTotalSchemaTokens !== null && estimatedTotalSchemaTokens > 3000)
+    recommendations.push("Consider separate MCP profiles for different tasks.");
   return {
-    provenance: "estimated",
-    serversDeclared: input.declarations,
-    toolsAnalyzed: input.tools,
+    ...evidence,
+    toolsAnalyzed,
     totalSchemaCharacters,
     estimatedTotalSchemaTokens,
     bloatedTools,
@@ -764,17 +868,28 @@ export function buildMcpXrayReport(input: {
   };
 }
 
-export function renderMcpXrayReport(report: McpXrayReport): string {
-  const lines = [
-    `CtxWise mcp-xray · ${report.serversDeclared.length} MCP servers declared · ${report.toolsAnalyzed.length} tool schemas analyzed · ~${report.estimatedTotalSchemaTokens.toLocaleString("en-US")} schema tokens (estimated)`,
-  ];
+function renderObservations(report: McpReportEvidence): string[] {
+  return report.observations.map(
+    ({ server, status, toolCount }) =>
+      "- " +
+      server +
+      " · " +
+      status +
+      (toolCount === null ? "" : " · " + toolCount + " tools"),
+  );
+}
 
-  if (report.serversDeclared.length > 0) {
-    lines.push("", "Declared MCP servers:");
-    for (const server of report.serversDeclared) {
-      lines.push(`- ${server.name} (${server.source} · ${server.transport})`);
-    }
-  }
+export function renderMcpXrayReport(report: McpXrayReport): string {
+  const total =
+    report.estimatedTotalSchemaTokens === null
+      ? "schema tokens unknown"
+      : "~" +
+        report.estimatedTotalSchemaTokens.toLocaleString("en-US") +
+        " schema tokens (estimated)";
+  const lines = [
+    `CtxWise mcp-xray · ${report.serversDeclared.length} MCP servers declared · coverage ${report.coverage} · ${total}`,
+    ...renderObservations(report),
+  ];
 
   if (report.toolsAnalyzed.length > 0) {
     lines.push("", "Heaviest MCP tool schemas:");
@@ -786,10 +901,13 @@ export function renderMcpXrayReport(report: McpXrayReport): string {
     }
   }
 
-  if (report.treeShakePotentialTokens > 0) {
+  if (
+    report.treeShakePotentialTokens !== null &&
+    report.treeShakePotentialTokens > 0
+  ) {
     lines.push(
       "",
-      `Tree-shaking potential: ~${report.treeShakePotentialTokens.toLocaleString("en-US")} tokens/turn savable by pruning bloated tools.`,
+      `Tree-shaking potential: ~${report.treeShakePotentialTokens.toLocaleString("en-US")} estimated schema tokens in heavy tools. Actual savings depend on usage.`,
     );
   }
 
@@ -859,12 +977,39 @@ function disableServerInTomlContent(
   return { updated: `${lines.join("\n").trimEnd()}\n`, changed: true };
 }
 
+function pruneFailure(): never {
+  throw new Error(
+    "Could not update MCP configuration. Review local files and backups before retrying.",
+  );
+}
+
+async function savePruneBackup(
+  file: string,
+  original: string,
+): Promise<string> {
+  let suffix = ".bak";
+  const options = { flag: "wx", mode: 0o600 };
+  try {
+    await writeFile(file + suffix, original, options);
+  } catch (error) {
+    if (
+      (error as NodeJS.ErrnoException).code !== "EEXIST" ||
+      !(await lstat(file + suffix).catch(pruneFailure)).isFile()
+    )
+      pruneFailure();
+    suffix += "." + randomUUID();
+    await writeFile(file + suffix, original, options).catch(pruneFailure);
+  }
+  return suffix;
+}
+
 export async function pruneMcpServers(options: {
   projectRoot: string;
   codexHome?: string;
   claudeHome?: string;
   disableServers?: string[];
   tools?: McpToolSchemaMetric[];
+  observations?: McpObservation[];
   dryRun?: boolean;
   backup?: boolean;
 }): Promise<McpPruneReport> {
@@ -888,11 +1033,14 @@ export async function pruneMcpServers(options: {
     ),
   ];
 
-  const bloatedServerNames = [...new Set(bloatedTools.map((t) => t.server))];
-  const candidateServers =
-    bloatedServerNames.length > 0
-      ? bloatedServerNames
-      : [...new Set(declarations.map((d) => d.name))];
+  const evidence = reportEvidence(declarations, tools, options.observations);
+  const candidateServers = [
+    ...new Set(
+      bloatedTools
+        .map((tool) => tool.server)
+        .filter((name) => declarations.some((d) => d.name === name)),
+    ),
+  ];
 
   const modifiedFiles: McpPruneFileChange[] = [];
   const disabledServers = new Set<string>();
@@ -901,46 +1049,48 @@ export async function pruneMcpServers(options: {
     for (const config of PROJECT_JSON_MCP_CONFIGS) {
       const jsonPath = join(root, ...config.relativePath);
       if (!(await exists(jsonPath))) continue;
+      const rawText = await readFile(jsonPath, "utf8").catch(pruneFailure);
+      let parsed: unknown;
       try {
-        const rawText = await readFile(jsonPath, "utf8");
-        const parsed = parseJsonc(rawText);
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-          continue;
-        }
-        // Edits the container in place, so whichever top-level key the file
-        // used ("mcpServers" or VS Code's "servers") is preserved on write.
-        const { container } = selectJsonServerContainer(
-          parsed as Record<string, unknown>,
-        );
-        const removedHere: string[] = [];
-        for (const name of requestedDisable) {
-          if (Object.prototype.hasOwnProperty.call(container, name)) {
-            delete container[name];
-            removedHere.push(name);
-            disabledServers.add(name);
-          }
-        }
-        if (removedHere.length > 0) {
-          const backupPath = !dryRun && createBackup ? `${jsonPath}.bak` : null;
-          if (!dryRun) {
-            if (backupPath) {
-              await writeFile(backupPath, rawText, "utf8");
-            }
-            await writeFile(
-              jsonPath,
-              `${JSON.stringify(parsed, null, 2)}\n`,
-              "utf8",
-            );
-          }
-          modifiedFiles.push({
-            path: jsonPath,
-            backupPath,
-            disabledServers: removedHere,
-            dryRun,
-          });
-        }
+        parsed = parseJsonc(rawText);
       } catch {
-        // Ignore invalid JSON
+        // A malformed config cannot supply a matching editable declaration.
+        continue;
+      }
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        continue;
+      }
+      // Edits the container in place, so whichever top-level key the file
+      // used ("mcpServers" or VS Code's "servers") is preserved on write.
+      const { container } = selectJsonServerContainer(
+        parsed as Record<string, unknown>,
+      );
+      const removedHere: string[] = [];
+      for (const name of requestedDisable) {
+        if (Object.prototype.hasOwnProperty.call(container, name)) {
+          delete container[name];
+          removedHere.push(name);
+        }
+      }
+      if (removedHere.length > 0) {
+        const suffix =
+          !dryRun && createBackup
+            ? await savePruneBackup(jsonPath, rawText)
+            : null;
+        if (!dryRun) {
+          await writeFile(
+            jsonPath,
+            `${JSON.stringify(parsed, null, 2)}\n`,
+            "utf8",
+          ).catch(pruneFailure);
+        }
+        for (const name of removedHere) disabledServers.add(name);
+        modifiedFiles.push({
+          path: config.relativePath.join("/"),
+          backupPath: suffix ? config.relativePath.join("/") + suffix : null,
+          disabledServers: removedHere,
+          dryRun,
+        });
       }
     }
 
@@ -959,7 +1109,7 @@ export async function pruneMcpServers(options: {
     if (tomlTargets.length > 0) {
       const hadToml = await exists(projectCodexToml);
       const originalToml = hadToml
-        ? await readFile(projectCodexToml, "utf8")
+        ? await readFile(projectCodexToml, "utf8").catch(pruneFailure)
         : "";
       let updatedToml = originalToml;
       const disabledInToml: string[] = [];
@@ -974,18 +1124,21 @@ export async function pruneMcpServers(options: {
       }
 
       if (disabledInToml.length > 0) {
-        const backupPath =
-          !dryRun && createBackup && hadToml ? `${projectCodexToml}.bak` : null;
+        const suffix =
+          !dryRun && createBackup && hadToml
+            ? await savePruneBackup(projectCodexToml, originalToml)
+            : null;
         if (!dryRun) {
-          await mkdir(dirname(projectCodexToml), { recursive: true });
-          if (backupPath) {
-            await writeFile(backupPath, originalToml, "utf8");
-          }
-          await writeFile(projectCodexToml, updatedToml, "utf8");
+          await mkdir(dirname(projectCodexToml), { recursive: true }).catch(
+            pruneFailure,
+          );
+          await writeFile(projectCodexToml, updatedToml, "utf8").catch(
+            pruneFailure,
+          );
         }
         modifiedFiles.push({
-          path: projectCodexToml,
-          backupPath,
+          path: ".codex/config.toml",
+          backupPath: suffix ? ".codex/config.toml" + suffix : null,
           disabledServers: disabledInToml,
           dryRun,
         });
@@ -993,47 +1146,53 @@ export async function pruneMcpServers(options: {
     }
   }
 
-  const targetSet =
-    requestedDisable.length > 0
-      ? new Set(requestedDisable)
-      : new Set(candidateServers);
+  // A requested name alone is not evidence that any schemas were removed.
+  // Never claim a gain in inspect mode, on a failed edit or on partial data.
   const estimatedSavedTokens =
-    tools.length > 0
+    evidence.coverage === "complete" &&
+    disabledServers.size > 0 &&
+    requestedDisable.every(
+      (name) =>
+        disabledServers.has(name) &&
+        declarations.filter((d) => d.name === name).length === 1 &&
+        evidence.observations.some(
+          (row) => row.server === name && row.status === "measured",
+        ),
+    )
       ? tools
-          .filter(
-            (t) =>
-              targetSet.has(t.server) &&
-              (requestedDisable.length > 0 || t.bloated),
-          )
+          .filter((t) => disabledServers.has(t.server))
           .reduce((sum, t) => sum + t.estimatedTokens, 0)
-      : 0;
+      : null;
 
   const recommendations: string[] = [];
-  if (requestedDisable.length === 0) {
-    if (candidateServers.length > 0) {
-      recommendations.push(
-        `Run \`ctxwise mcp-prune --disable ${candidateServers.slice(0, 3).join(",")}\` (add \`--dry-run\` to preview) to disable unused MCP servers in .mcp.json / .cursor/mcp.json / .vscode/mcp.json / .codex/config.toml.`,
-      );
-    } else {
-      recommendations.push(
-        "No MCP servers declared in the active project or home configuration.",
-      );
-    }
-  } else if (disabledServers.size === 0) {
+  if (!requestedDisable.length && candidateServers.length) {
     recommendations.push(
-      `None of the requested servers (${requestedDisable.join(", ")}) were active in project .mcp.json, .cursor/mcp.json, .vscode/mcp.json, or Codex config.toml.`,
+      "Review the listed servers for required tools before using --disable with --dry-run.",
+    );
+  } else if (requestedDisable.length && !disabledServers.size) {
+    recommendations.push(
+      "None of the requested servers were active in editable project configurations.",
     );
   }
-
+  if (!declarations.length && !evidence.observations.length)
+    recommendations.push(
+      "No active MCP servers were discovered in this scope.",
+    );
+  else if (evidence.coverage !== "complete")
+    recommendations.push(
+      "Schema weights are unknown for one or more servers. Supply a complete named --schema-file or use --probe-stdio for trusted local servers.",
+    );
   return {
-    provenance: "estimated",
+    ...evidence,
     mode: requestedDisable.length > 0 ? "prune" : "inspect",
     dryRun,
-    serversDeclared: declarations,
-    candidateServers,
-    disabledServers: [...disabledServers],
-    modifiedFiles,
-    bloatedTools,
+    candidateServers: candidateServers.map(publicMcpName),
+    disabledServers: [...disabledServers].map(publicMcpName),
+    modifiedFiles: modifiedFiles.map((file) => ({
+      ...file,
+      disabledServers: file.disabledServers.map(publicMcpName),
+    })),
+    bloatedTools: bloatedTools.map(publicMetric),
     estimatedSavedTokens,
     recommendations,
   };
@@ -1043,9 +1202,17 @@ export function renderMcpPruneReport(report: McpPruneReport): string {
   const modeLabel =
     report.mode === "prune"
       ? `${report.disabledServers.length} servers disabled${report.dryRun ? " (dry-run)" : ""}`
-      : `${report.candidateServers.length} prunable servers identified`;
+      : `${report.candidateServers.length} measured candidates for review`;
+  const savings =
+    report.estimatedSavedTokens === null
+      ? "schema reduction unknown"
+      : "~" +
+        report.estimatedSavedTokens.toLocaleString("en-US") +
+        " estimated schema tokens removed" +
+        (report.dryRun ? " (projected)" : "");
   const lines = [
-    `CtxWise mcp-prune · ${modeLabel} · ~${report.estimatedSavedTokens.toLocaleString("en-US")} tokens/turn savable`,
+    `CtxWise mcp-prune · ${modeLabel} · coverage ${report.coverage} · ${savings}`,
+    ...renderObservations(report),
   ];
 
   if (report.modifiedFiles.length > 0) {
@@ -1084,7 +1251,7 @@ export interface McpDietWrapperOptions {
   redactSecrets?: boolean;
   /** Restrict wrapped servers to read-only tools (`--read-only`, default `false`). */
   readOnly?: boolean;
-  /** Package specifier passed to `npx -y` (default `"@framy2/mcp-diet@0.2.0"`). */
+  /** Package specifier passed to `npx -y` (default `"@framy2/mcp-diet@0.3.1"`). */
   mcpDietPackage?: string;
   /** Top-level JSON key (`"mcpServers"` for `.mcp.json`/Cursor, `"servers"` for VS Code). */
   containerKey?: "mcpServers" | "servers";
@@ -1106,6 +1273,7 @@ export type McpDietSkipReason =
   | "already-wrapped"
   | "missing-command"
   | "excluded"
+  | "unsafe-config"
   | "duplicate";
 
 export interface McpDietSkippedServer {
@@ -1119,6 +1287,7 @@ export interface McpDietWrapperSnippet {
   wrappedServers: string[];
   skippedServers: McpDietSkippedServer[];
   json: string;
+  toml: string;
 }
 
 const MCP_DIET_RUNNERS = new Set([
@@ -1167,9 +1336,41 @@ function isAlreadyWrappedWithMcpDiet(decl: McpServerDeclaration): boolean {
   return false;
 }
 
+/** A preview may contain executable names and known package/module arguments.
+ * Skip unrelated opaque arguments rather than guessing which are passwords. */
+function safeWrapperCommand(command: string, args: string[]): boolean {
+  if (!isMcpIdentifier(command)) return false;
+  const base = normalizeCommandBasename(command);
+  const pkg = /^(?:@[a-z0-9._-]+\/)?[a-z0-9_][a-z0-9._-]*(?:@[a-z0-9._-]+)?$/i;
+  const safePackage = (value: string) =>
+    pkg.test(value) && isMcpIdentifier(value.replace(/@[^/@]+$/, ""));
+  if (!args.length) return true;
+  if (["npx", "bunx", "pnpx", "uvx"].includes(base)) {
+    const index = ["-y", "--yes"].includes(args[0]!) ? 1 : 0;
+    if (!args[index] || !safePackage(args[index])) return false;
+    return args
+      .slice(index + 1)
+      .every(
+        (arg) =>
+          arg === "--" ||
+          arg === "mcp-diet" ||
+          /^--(?:read-only|stdio|verbose|quiet)$/.test(arg),
+      );
+  }
+  if (["node", "python", "python3", "deno", "bun"].includes(base)) {
+    if (args.length === 2 && args[0] === "-m") return isMcpIdentifier(args[1]);
+    return (
+      args.length === 1 &&
+      /^(?:\.\/)?(?:[\w.-]+\/)*[\w.-]+\.(?:js|ts|mjs|cjs|py)$/.test(args[0]!)
+    );
+  }
+  // Existing named flags with a non-sensitive, bounded label are safe.
+  return args.length === 2 && args[0] === "--label" && isMcpIdentifier(args[1]);
+}
+
 /**
  * Generate ready-to-paste `.mcp.json` (or `.vscode/mcp.json`) wrapper entries
- * routing stdio MCP servers through `@framy2/mcp-diet@0.2.0`, skipping HTTP/SSE
+ * routing stdio MCP servers through `@framy2/mcp-diet@0.3.1`, skipping HTTP/SSE
  * servers and servers already wrapped with `mcp-diet`.
  */
 export function generateMcpDietWrapperSnippet(
@@ -1187,9 +1388,13 @@ export function generateMcpDietWrapperSnippet(
   const redactSecrets = options.redactSecrets ?? true;
   const readOnly = options.readOnly ?? false;
   const mcpDietPackage = (
-    options.mcpDietPackage ?? "@framy2/mcp-diet@0.2.0"
+    options.mcpDietPackage ?? "@framy2/mcp-diet@0.3.1"
   ).trim();
-  if (!mcpDietPackage) {
+  if (
+    !/^(?:@[a-z0-9._-]+\/)?[a-z0-9._-]+(?:@[a-z0-9._-]+)?$/i.test(
+      mcpDietPackage,
+    )
+  ) {
     throw new Error("mcpDietPackage must be a non-empty string.");
   }
   const containerKey = options.containerKey ?? "mcpServers";
@@ -1198,11 +1403,19 @@ export function generateMcpDietWrapperSnippet(
     : null;
 
   const wrappedEntries = new Map<string, McpDietWrappedServerConfig>();
+  const codexEntries = new Map<
+    string,
+    { command: string; args: string[]; env_vars?: string[]; cwd?: string }
+  >();
   const wrappedServers: string[] = [];
   const skippedServers: McpDietSkippedServer[] = [];
   const seenNames = new Set<string>();
 
   for (const decl of declarations) {
+    if (!isMcpIdentifier(decl.name)) {
+      skippedServers.push({ name: "[redacted]", reason: "unsafe-config" });
+      continue;
+    }
     if (allowedNames && !allowedNames.has(decl.name)) {
       skippedServers.push({ name: decl.name, reason: "excluded" });
       continue;
@@ -1231,6 +1444,17 @@ export function generateMcpDietWrapperSnippet(
       continue;
     }
 
+    const keys = [
+      ...new Set([...Object.keys(decl.env ?? {}), ...(decl.envVars ?? [])]),
+    ];
+    if (
+      keys.some((key) => !/^[A-Za-z_][A-Za-z_0-9]*$/.test(key)) ||
+      !safeWrapperCommand(command, decl.args ?? []) ||
+      (decl.cwd && /:\/\/|[\n\r\x00?]/.test(decl.cwd))
+    ) {
+      skippedServers.push({ name: decl.name, reason: "unsafe-config" });
+      continue;
+    }
     const args: string[] = [
       "-y",
       mcpDietPackage,
@@ -1251,12 +1475,31 @@ export function generateMcpDietWrapperSnippet(
       ...(containerKey === "servers" ? { type: "stdio" as const } : {}),
       command: "npx",
       args,
-      ...(decl.env && Object.keys(decl.env).length > 0
-        ? { env: { ...decl.env } }
+      ...(keys.length
+        ? {
+            env: Object.fromEntries(
+              keys.map((key) => {
+                const ref = decl.env?.[key];
+                const safeRef =
+                  ref && /^\$\{(?:env:)?[A-Za-z_][A-Za-z_0-9]*\}$/.test(ref)
+                    ? ref
+                    : "${" +
+                      (containerKey === "servers" ? "env:" : "") +
+                      key +
+                      "}";
+                return [key, safeRef];
+              }),
+            ),
+          }
         : {}),
       ...(decl.cwd ? { cwd: decl.cwd } : {}),
     };
-
+    codexEntries.set(decl.name, {
+      command: "npx",
+      args,
+      ...(keys.length ? { env_vars: keys } : {}),
+      ...(decl.cwd ? { cwd: decl.cwd } : {}),
+    });
     wrappedEntries.set(decl.name, entry);
     wrappedServers.push(decl.name);
   }
@@ -1270,5 +1513,8 @@ export function generateMcpDietWrapperSnippet(
     wrappedServers,
     skippedServers,
     json,
+    toml: codexEntries.size
+      ? stringifyToml({ mcp_servers: Object.fromEntries(codexEntries) })
+      : "",
   };
 }

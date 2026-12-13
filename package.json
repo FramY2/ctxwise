@@ -1,7 +1,7 @@
 {
   "name": "@framy2/ctxwise",
-  "version": "1.6.0",
-  "description": "CtxWise: The local-first AI Context Firewall, MCP Schema Tree-Shaker, and Token Profiler for Claude Code, OpenAI Codex, and Cursor.",
+  "version": "2.0.0",
+  "description": "Review changes to nested AGENTS.md instructions, compare MCP tool manifests and check context budgets locally or in GitHub Actions.",
   "type": "module",
   "bin": {
     "ctxwise": "dist/cli.js",
@@ -16,11 +16,13 @@
   "files": [
     "dist",
     "data",
-    "assets",
+    "assets/brand/ctxwise-mark.svg",
     "plugins",
     "skills",
     "presets",
     "action.yml",
+    "scripts/run-action.mjs",
+    "examples/mcp",
     "examples/ctxwise.budget.yaml",
     "examples/ctxwise.drift.yaml",
     "README.md",
@@ -28,7 +30,7 @@
     "NOTICE"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12.0"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
@@ -38,6 +40,7 @@
     "benchmark:reproduce": "npm run build && node scripts/run-live-benchmark.mjs --community",
     "check": "npm run format:check && npm run typecheck && npm run test:coverage",
     "demo:render:windows": "powershell -ExecutionPolicy Bypass -File scripts/render-demo.ps1",
+    "demo:impact": "npm run build && node scripts/replay-impact.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
@@ -80,7 +83,7 @@
     "access": "public",
     "provenance": true
   },
-  "packageManager": "npm@10.2.5",
+  "packageManager": "npm@11.19.0",
   "dependencies": {
     "commander": "15.1.0",
     "picocolors": "1.1.1",

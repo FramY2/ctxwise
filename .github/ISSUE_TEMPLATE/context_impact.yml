@@ -1,0 +1,42 @@
+name: Report a Context Impact result
+description: Help check whether a nested instruction change is modeled correctly.
+title: "[impact] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use synthetic examples only. Keep real instructions, credentials, private paths and raw configurations out of this form.
+  - type: input
+    id: version
+    attributes:
+      label: CtxWise version, OS and Git version
+    validations:
+      required: true
+  - type: textarea
+    id: tree
+    attributes:
+      label: Which instruction files were present and what changed?
+      description: Give relative example paths and UTF-8 byte lengths for both revisions. Mention overrides and custom budgets.
+      placeholder: |
+        AGENTS.md grew from 30,720 to 31,744 bytes
+        services/billing/AGENTS.md stayed at 1,536 bytes
+        Limit of 32,768 bytes
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What did CtxWise report and what did you expect?
+      description: Include only the affected scope, file status and byte counts.
+    validations:
+      required: true
+  - type: dropdown
+    id: outcome_type
+    attributes:
+      label: What did the check help you do?
+      options:
+        - Catch a regression before merging
+        - Verify a fix
+        - Identify an unexpected warning
+        - Identify a missed regression
+        - Explore an example
