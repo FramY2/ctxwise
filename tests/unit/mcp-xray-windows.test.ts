@@ -656,8 +656,8 @@ describe(".cursor/mcp.json and .vscode/mcp.json support", () => {
         dryRun: true,
       });
       expect(dryRun.modifiedFiles.map((f) => f.path)).toEqual([
-        cursorPath,
-        vscodePath,
+        ".cursor/mcp.json",
+        ".vscode/mcp.json",
       ]);
       expect(await readFile(vscodePath, "utf8")).toBe(vscodeOriginal);
 
@@ -667,8 +667,8 @@ describe(".cursor/mcp.json and .vscode/mcp.json support", () => {
       });
       expect(live.disabledServers).toEqual(["heavy"]);
       expect(live.modifiedFiles.map((f) => f.backupPath)).toEqual([
-        `${cursorPath}.bak`,
-        `${vscodePath}.bak`,
+        ".cursor/mcp.json.bak",
+        ".vscode/mcp.json.bak",
       ]);
 
       const cursor = JSON.parse(await readFile(cursorPath, "utf8"));

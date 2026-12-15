@@ -9,3 +9,10 @@ ctxray.lock.json
 Thumbs.db
 benchmarks/demo/work/
 editors/vscode/dist/
+AGENTS.md.bak*
+CLAUDE.md.bak*
+.cursor/rules/ctxwise.mdc.bak*
+.mcp.json.bak*
+.cursor/mcp.json.bak*
+.vscode/mcp.json.bak*
+.codex/config.toml.bak*

@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
+import { closeStdioChild } from "./stdio-child.js";
 
 import type {
   AuthMode,
@@ -91,12 +92,12 @@ export async function queryAccountSnapshot(
   return new Promise<AccountSnapshot>((resolve, reject) => {
     const child = spawn(command, args, {
       shell: false,
-      stdio: ["pipe", "pipe", "pipe"],
+      stdio: ["pipe", "pipe", "ignore"],
       windowsHide: true,
     });
     let accountResult: Record<string, unknown> | null = null;
     let rateResult: unknown = null;
-    let stderr = "";
+    let initialized = false;
     let settled = false;
 
     const finish = (error?: Error): void => {
@@ -104,24 +105,25 @@ export async function queryAccountSnapshot(
       settled = true;
       clearTimeout(timer);
       lines.close();
-      child.kill();
-      if (error) {
-        reject(error);
-        return;
-      }
-      const account =
-        accountResult?.account && typeof accountResult.account === "object"
-          ? (accountResult.account as Record<string, unknown>)
-          : null;
-      const quota = quotaFromResult(rateResult);
-      resolve({
-        authMode: normalizeAuthMode(account),
-        planType:
-          account && typeof account.planType === "string"
-            ? account.planType
-            : null,
-        quota,
-        secondaryQuota: quota?.secondary ?? null,
+      void closeStdioChild(child).then(() => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        const account =
+          accountResult?.account && typeof accountResult.account === "object"
+            ? (accountResult.account as Record<string, unknown>)
+            : null;
+        const quota = quotaFromResult(rateResult);
+        resolve({
+          authMode: normalizeAuthMode(account),
+          planType:
+            account && typeof account.planType === "string"
+              ? account.planType
+              : null,
+          quota,
+          secondaryQuota: quota?.secondary ?? null,
+        });
       });
     };
 
@@ -133,15 +135,15 @@ export async function queryAccountSnapshot(
       timeoutMs,
     );
     const lines = createInterface({ input: child.stdout });
-    child.stderr.on("data", (chunk: Buffer | string) => {
-      stderr += chunk.toString();
-    });
+    child.stdin.on("error", () =>
+      finish(new Error("Codex app-server input closed unexpectedly.")),
+    );
     child.on("error", (error) => finish(error));
-    child.on("exit", (code) => {
+    child.on("close", (code) => {
       if (!settled && (accountResult === null || rateResult === null)) {
         finish(
           new Error(
-            `Codex app-server exited before returning account data (exit ${code ?? "unknown"}). ${stderr.trim()}`.trim(),
+            `Codex app-server exited before returning account data (exit ${code ?? "unknown"}).`,
           ),
         );
       }
@@ -151,6 +153,38 @@ export async function queryAccountSnapshot(
       try {
         message = JSON.parse(line) as Record<string, unknown>;
       } catch {
+        return;
+      }
+      if (settled || !message || typeof message !== "object") return;
+      if (
+        message.error &&
+        (message.id === 1 || message.id === 2 || message.id === 3)
+      ) {
+        const code = (message.error as Record<string, unknown>).code;
+        finish(
+          new Error(
+            "Codex app-server rejected request " +
+              message.id +
+              (Number.isSafeInteger(code) ? " (code " + code + ")" : "") +
+              ".",
+          ),
+        );
+        return;
+      }
+      if (!initialized) {
+        if (message.id !== 1) return;
+        if (!message.result || typeof message.result !== "object") {
+          finish(new Error("Invalid Codex initialization response."));
+          return;
+        }
+        initialized = true;
+        send({ method: "initialized", params: {} });
+        send({
+          method: "account/read",
+          id: 2,
+          params: { refreshToken: false },
+        });
+        send({ method: "account/rateLimits/read", id: 3, params: {} });
         return;
       }
       if (
@@ -184,8 +218,5 @@ export async function queryAccountSnapshot(
         },
       },
     });
-    send({ method: "initialized", params: {} });
-    send({ method: "account/read", id: 2, params: { refreshToken: false } });
-    send({ method: "account/rateLimits/read", id: 3, params: {} });
   });
 }

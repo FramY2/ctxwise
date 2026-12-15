@@ -99,13 +99,37 @@ describe("ctxwise-vscode status-bar analyzer", () => {
     expect(summary.grade).toBe("F");
 
     const pill = formatStatusBarText(summary);
-    expect(pill).toBe("$(warning) CtxWise: 64 tok · Grade F · 2 secrets");
+    expect(pill).toBe("$(warning) CtxWise: ~64 tok · Grade F · 2 secrets");
+  });
+
+  it("selects just the root override while scanning both files for secrets", () => {
+    const ws = makeTempWorkspace();
+    writeFileSync(
+      join(ws, "AGENTS.md"),
+      "a".repeat(22000) + "\n" + "ghp_" + "abcd".repeat(8),
+    );
+    writeFileSync(join(ws, "AGENTS.override.md"), "Ω".repeat(7500));
+    const summary = analyzeWorkspaceContext(ws);
+    expect(summary.codexInstructionBytes).toBe(15000);
+    expect(summary.instructionTokens).toBe(3750);
+    expect(summary.secretCount).toBe(1);
+    expect(summary.codexGuidanceFile).toBe("AGENTS.override.md");
+    const tooltip = formatStatusBarTooltip(summary);
+    expect(tooltip).toContain("AGENTS.override.md");
+    expect(tooltip).toContain("shadowed");
+    expect(tooltip).toMatch(/heuristic/i);
+    expect(tooltip).not.toContain("tok/turn");
+    writeFileSync(join(ws, "AGENTS.override.md"), "");
+    const empty = analyzeWorkspaceContext(ws);
+    expect(empty.codexInstructionBytes).toBe(0);
+    expect(empty.codexGuidanceFile).toBe("AGENTS.override.md");
+    expect(empty.instructionTokens).toBe(0);
   });
 
   it("flags Codex 32 KiB byte cap overflow and misplaced mcpServers in .claude/settings.json", () => {
     const ws = makeTempWorkspace();
     writeFileSync(join(ws, "AGENTS.md"), "A".repeat(20_000), "utf8");
-    writeFileSync(join(ws, "AGENTS.override.md"), "B".repeat(15_000), "utf8");
+    writeFileSync(join(ws, "AGENTS.override.md"), "B".repeat(35_000), "utf8");
     mkdirSync(join(ws, ".claude"), { recursive: true });
     writeFileSync(
       join(ws, ".claude", "settings.json"),
@@ -130,7 +154,7 @@ describe("ctxwise-vscode status-bar analyzer", () => {
     expect(emptySummary.files).toEqual([]);
     expect(emptySummary.grade).toBe("A");
     expect(formatStatusBarText(emptySummary)).toBe(
-      "$(shield) CtxWise: 0 tok · Grade A · 0 secrets",
+      "$(shield) CtxWise: ~0 tok · Grade A · 0 secrets",
     );
 
     expect(parseMcpServersFromJson("{broken json")).toEqual([]);
@@ -432,6 +456,11 @@ describe("ctxwise-vscode extension host lifecycle & multi-root support", () => {
       "npx @framy2/ctxwise shield --fail-on-risk",
     ]);
 
+    registeredCommands.get("ctxwise.inspectMcpTax")?.();
+    expect(createdTerminals[1]?.sent.at(-1)).toBe(
+      "npx @framy2/ctxwise mcp-xray",
+    );
+    expect(createdTerminals[1]?.sent.join(" ")).not.toContain("--probe-stdio");
     ext.deactivate();
     expect(lastStatusBarItem?.disposed).toBe(true);
     expect(createdTerminals[1]?.disposed).toBe(true);
@@ -497,7 +526,7 @@ describe("docs/index.html interactive calculator runtime verification", () => {
     runInNewContext(scriptMatch?.[1] ?? "", sandbox);
 
     // 1. Default heavy preset loaded on startup
-    expect(getEl("mcpStats").textContent).toBe("3 srv · 62 tools");
+    expect(getEl("mcpStats").textContent).toBe("3 srv · ~62 tools");
     expect(getEl("gradeBadge").textContent).toBe("Grade D");
     expect(getEl("costTableBody").innerHTML).toContain("Claude Opus 4.7");
     expect(getEl("costTableBody").innerHTML).toContain("GPT-6.1-Sol");
@@ -541,7 +570,7 @@ command = "npx"
 enabled = false
 `;
     recalculate();
-    expect(getEl("mcpStats").textContent).toBe("1 srv · 26 tools");
+    expect(getEl("mcpStats").textContent).toBe("1 srv · ~26 tools");
 
     // 6. Test disableAllHooks: true in Claude settings (#106225)
     getEl("mcpInput").value = JSON.stringify({

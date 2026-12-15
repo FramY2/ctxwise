@@ -1,0 +1,31 @@
+{
+  "server": "backup",
+  "tools": [
+    {
+      "name": "read",
+      "description": "Read a project snapshot.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": ["id"]
+      }
+    },
+    {
+      "name": "restore",
+      "description": "Restore the last good revision if validation fails.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "string"
+          }
+        },
+        "required": ["revision"]
+      }
+    }
+  ]
+}

@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { isUtf8 } from "node:buffer";
+import { constants, existsSync } from "node:fs";
+import { mkdir, open, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
@@ -39,6 +40,7 @@ import {
 } from "./budget-agents.js";
 import { loadPriceCatalog } from "./catalog.js";
 import { resolveCodexInvocation } from "./codex-command.js";
+import { localHomePath } from "./codex-home.js";
 import { renderCodexDoctorReport, runCodexDoctor } from "./codex-doctor.js";
 import { renderContextMap } from "./context-map.js";
 import {
@@ -52,17 +54,26 @@ import {
   renderDriftPolicyReport,
 } from "./drift-policy.js";
 import { parseExecJsonl } from "./events.js";
+import {
+  analyzeImpact,
+  demoImpact,
+  renderImpactMarkdown,
+  renderImpactText,
+} from "./impact.js";
 import { buildCapabilityLock } from "./lockfile.js";
 import {
-  analyzeMcpToolsPayload,
+  compareMcpManifests,
+  renderMcpManifestComparison,
+} from "./mcp-compare.js";
+import {
   buildMcpXrayReport,
+  collectMcpEvidence,
   discoverMcpDeclarations,
   expandHomePath,
-  probeStdioMcpServer,
+  generateMcpDietWrapperSnippet,
   pruneMcpServers,
   renderMcpPruneReport,
   renderMcpXrayReport,
-  type McpToolSchemaMetric,
 } from "./mcp-xray.js";
 import { applyPresetToProject, listBuiltInPresets } from "./presets.js";
 import { compileProfilesFromFile, installProfile } from "./profile.js";
@@ -77,11 +88,17 @@ import {
 import { CTXWISE_VERSION } from "./version.js";
 import { analyzePromptInput } from "./xray.js";
 
+// A reader such as head or Select-Object -First can close a successful pipe.
+// Keep the command's own exit code and surface all other output errors.
+process.stdout.on("error", (error: NodeJS.ErrnoException) => {
+  if (error.code !== "EPIPE") throw error;
+});
+
 const program = new Command();
 program
   .name("ctxwise")
   .description(
-    "CtxWise: local-first context firewall, MCP schema tree-shaker, and token profiler for Claude Code, OpenAI Codex, and Cursor",
+    "Review agent instructions, MCP tools and context budgets locally",
   )
   .version(CTXWISE_VERSION);
 
@@ -90,7 +107,7 @@ function collect(value: string, previous: string[]): string[] {
 }
 
 function codexHome(value?: string): string {
-  return expandHomePath(
+  return localHomePath(
     value ?? process.env.CODEX_HOME ?? join(homedir(), ".codex"),
   );
 }
@@ -131,6 +148,43 @@ function positiveInteger(value: string): number {
     throw new InvalidArgumentError("Use a positive integer up to 100.");
   }
   return parsed;
+}
+
+function byteBudget(value: string): number {
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))) {
+    throw new InvalidArgumentError("Use a non-negative whole number of bytes.");
+  }
+  return Number(value);
+}
+
+async function readManifest(file: string): Promise<unknown> {
+  try {
+    const handle = await open(
+      file,
+      constants.O_RDONLY | (constants.O_NONBLOCK ?? 0),
+    );
+    try {
+      const info = await handle.stat();
+      if (!info.isFile() || info.size > 16 * 1024 * 1024) throw new Error();
+      // Check and read the same open file. Bound growth to one extra byte.
+      const buf = Buffer.alloc(info.size + 1);
+      let n = 0;
+      while (n < buf.length) {
+        const { bytesRead } = await handle.read(buf, n, buf.length - n, n);
+        if (!bytesRead) break;
+        n += bytesRead;
+      }
+      const content = buf.subarray(0, n);
+      if (n !== info.size || !isUtf8(content)) throw new Error();
+      return JSON.parse(content.toString("utf8")) as unknown;
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    throw new Error(
+      "Cannot read MCP manifest. Use a valid JSON file up to 16 MiB.",
+    );
+  }
 }
 
 function positiveTokenLimit(value: string): number {
@@ -413,7 +467,9 @@ program
       const explicitClaudeHome =
         options.claudeHome ?? process.env.CLAUDE_CONFIG_DIR;
       const multi = await auditMultiAgentSurface({
-        projectRoot: scope.projectRoot,
+        ...scope,
+        codexHome: home,
+        codexAudit: audit,
         ...(explicitClaudeHome
           ? { claudeHome: claudeHome(explicitClaudeHome) }
           : {}),
@@ -758,6 +814,75 @@ program
   });
 
 program
+  .command("demo")
+  .description("Try Context Impact on a synthetic monorepo entirely in memory")
+  .option("--json", "Print structured JSON", false)
+  .action((options) => {
+    const report = demoImpact();
+    if (options.json) printJson(report);
+    else {
+      process.stdout.write(
+        "Synthetic monorepo · only the root AGENTS.md grew by 1,024 bytes\n\n" +
+          renderImpactText(report),
+      );
+    }
+  });
+
+program
+  .command("impact")
+  .description(
+    "Compare Codex project instructions across two Git commits, including unchanged nested scopes",
+  )
+  .requiredOption(
+    "--base <revision>",
+    "Base commit available in the local repository",
+  )
+  .option("--head <revision>", "Candidate commit", "HEAD")
+  .option("--project <path>", "Git repository", ".")
+  .option(
+    "--max-bytes <bytes>",
+    "Shared project instruction budget (default 32768)",
+    byteBudget,
+  )
+  .option(
+    "--fallback <filename>",
+    "Additional instruction filename, repeat in order",
+    collect,
+    [],
+  )
+  .option(
+    "--fail-on-regression",
+    "Exit 2 for new losses or incomplete coverage",
+    false,
+  )
+  .addOption(
+    new Option("--json", "Print structured JSON").conflicts("markdown"),
+  )
+  .option("--markdown", "Render a GitHub job summary", false)
+  .action(async (options) => {
+    const report = await analyzeImpact({
+      projectRoot: resolve(options.project),
+      base: options.base,
+      head: options.head,
+      ...(options.maxBytes !== undefined ? { maxBytes: options.maxBytes } : {}),
+      fallbackFilenames: options.fallback,
+    });
+    if (options.json) printJson(report);
+    else
+      process.stdout.write(
+        options.markdown
+          ? renderImpactMarkdown(report)
+          : renderImpactText(report),
+      );
+    if (
+      options.failOnRegression &&
+      (report.hasRegressions || report.coverage !== "complete")
+    ) {
+      process.exitCode = 2;
+    }
+  });
+
+program
   .command("codex-doctor")
   .description(
     "Audit OpenAI Codex AGENTS.override.md / AGENTS.md hierarchy against the 32 KiB truncation limit",
@@ -816,7 +941,7 @@ program
     const scope = await commandProjectScope(home, options.project);
     const claudeDir = claudeHome(options.claudeHome);
     const report = await auditMultiAgentSurface({
-      projectRoot: scope.projectRoot,
+      ...scope,
       codexHome: home,
       claudeHome: claudeDir,
     });
@@ -824,7 +949,7 @@ program
     else process.stdout.write(renderMultiAgentReport(report));
     if (options.failOnDivergence && report.parityStatus === "diverged") {
       process.stderr.write(
-        `${pc.red("error:")} cross-agent divergence: CLAUDE.md and AGENTS.md differ. Run \`ctxwise sync\` to realign them.\n`,
+        `${pc.red("error:")} CLAUDE.md and AGENTS.md differ. Preview changes with \`ctxwise sync --dry-run\`.\n`,
       );
       process.exitCode = 1;
     }
@@ -848,7 +973,7 @@ program
   )
   .option(
     "--compress",
-    "Apply lossless markdown Token Diet (strip comments, duplicate bullets, and blank bloat)",
+    "Compact excess blank lines and consecutive duplicate list items. Review changes before applying.",
     false,
   )
   .option(
@@ -875,16 +1000,87 @@ program
       process.stdout.write(
         `CtxWise sync · source ${result.sourcePath}${result.dryRun ? " (dry-run)" : ""}\n`,
       );
+      if (result.conflicts.length) {
+        process.stdout.write(
+          `Divergent targets: ${result.conflicts.join(", ")}. Choose --from agents or --from claude before writing.\n`,
+        );
+      }
       for (const target of result.writtenTargets) {
         const savings =
           target.savedTokens > 0
             ? ` (saved ~${target.savedTokens.toLocaleString("en-US")} tokens)`
             : "";
         process.stdout.write(
-          `- ${target.target}: ${target.path} (~${target.estimatedTokens.toLocaleString("en-US")} tokens)${savings}\n`,
+          `- ${target.action} ${target.path} (~${target.estimatedTokens.toLocaleString("en-US")} tokens)${savings}${target.backupPath ? " · backup " + target.backupPath : ""}\n`,
         );
       }
     }
+  });
+
+program
+  .command("mcp-compare")
+  .description("Compare two saved MCP tools/list responses offline")
+  .argument("<before>", "Baseline manifest")
+  .argument("<after>", "Candidate manifest")
+  .option(
+    "--must-keep <tool>",
+    "Require a tool name or server/tool. Repeatable. Exit 2 if missing.",
+    collect,
+    [],
+  )
+  .option("--json", "Print structured JSON", false)
+  .action(async (before: string, after: string, options) => {
+    const report = compareMcpManifests(
+      await readManifest(before),
+      await readManifest(after),
+      options.mustKeep,
+    );
+    if (options.json) printJson(report);
+    else process.stdout.write(renderMcpManifestComparison(report));
+    if (!report.passed) process.exitCode = 2;
+  });
+
+program
+  .command("mcp-wrap")
+  .description(
+    "Print a local MCP Diet configuration preview for project stdio servers. Review before use.",
+  )
+  .option("--project <path>", "Project directory", ".")
+  .addOption(
+    new Option("--format <target>", "Output format")
+      .choices(["toml", "json", "vscode"])
+      .default("toml"),
+  )
+  .option(
+    "--server <name>",
+    "Include only this server. Repeatable.",
+    collect,
+    [],
+  )
+  .option(
+    "--read-only",
+    "Ask MCP Diet to filter tools using read-only hints",
+    false,
+  )
+  .action(async (options) => {
+    const declarations = await discoverMcpDeclarations({
+      projectRoot: resolve(options.project),
+    });
+    const snippet = generateMcpDietWrapperSnippet(declarations, {
+      containerKey: options.format === "vscode" ? "servers" : "mcpServers",
+      ...(options.server.length ? { serverNames: options.server } : {}),
+      readOnly: options.readOnly,
+    });
+    if (snippet.skippedServers.length)
+      process.stderr.write(
+        `Skipped ${snippet.skippedServers.length} server(s). Review the generated entries locally.\n`,
+      );
+    if (!snippet.wrappedServers.length)
+      throw new Error("No eligible project stdio servers to wrap.");
+    process.stdout.write(
+      (options.format === "toml" ? snippet.toml : snippet.json).trimEnd() +
+        "\n",
+    );
   });
 
 program
@@ -901,7 +1097,7 @@ program
   )
   .option(
     "--probe-stdio",
-    "Query declared local stdio MCP servers with tools/list",
+    "Launch declared stdio servers to request tools/list. Use only with trusted configurations.",
     false,
   )
   .option("--json", "Print structured JSON", false)
@@ -914,20 +1110,14 @@ program
       codexHome: home,
       claudeHome: claudeDir,
     });
-    const tools: McpToolSchemaMetric[] = [];
-    if (options.schemaFile) {
-      const payload = JSON.parse(
-        await readFile(resolve(options.schemaFile), "utf8"),
-      ) as unknown;
-      tools.push(...analyzeMcpToolsPayload(payload, "schema-file"));
-    }
-    if (options.probeStdio) {
-      for (const decl of declarations) {
-        const probed = await probeStdioMcpServer(decl);
-        tools.push(...probed);
-      }
-    }
-    const report = buildMcpXrayReport({ declarations, tools });
+    const evidence = await collectMcpEvidence(declarations, {
+      ...(options.schemaFile
+        ? { schemaPayload: await readManifest(options.schemaFile) }
+        : {}),
+      probeStdio: options.probeStdio,
+      repoRoot: scope.projectRoot,
+    });
+    const report = buildMcpXrayReport({ declarations, ...evidence });
     if (options.json) printJson(report);
     else process.stdout.write(renderMcpXrayReport(report));
   });
@@ -952,7 +1142,7 @@ program
   )
   .option(
     "--probe-stdio",
-    "Query declared local stdio MCP servers with tools/list",
+    "Launch declared stdio servers to request tools/list. Use only with trusted configurations.",
     false,
   )
   .option(
@@ -971,25 +1161,19 @@ program
       codexHome: home,
       claudeHome: claudeDir,
     });
-    const tools: McpToolSchemaMetric[] = [];
-    if (options.schemaFile) {
-      const payload = JSON.parse(
-        await readFile(resolve(options.schemaFile), "utf8"),
-      ) as unknown;
-      tools.push(...analyzeMcpToolsPayload(payload, "schema-file"));
-    }
-    if (options.probeStdio) {
-      for (const decl of declarations) {
-        const probed = await probeStdioMcpServer(decl);
-        tools.push(...probed);
-      }
-    }
+    const evidence = await collectMcpEvidence(declarations, {
+      ...(options.schemaFile
+        ? { schemaPayload: await readManifest(options.schemaFile) }
+        : {}),
+      probeStdio: options.probeStdio,
+      repoRoot: scope.projectRoot,
+    });
     const report = await pruneMcpServers({
       projectRoot: scope.projectRoot,
       codexHome: home,
       claudeHome: claudeDir,
       disableServers: options.disable,
-      tools,
+      ...evidence,
       dryRun: Boolean(options.dryRun),
       backup: options.backup !== false,
     });

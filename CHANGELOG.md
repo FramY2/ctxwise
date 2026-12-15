@@ -5,6 +5,46 @@ and semantic versioning.
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-15
+
+This release raises the minimum Node.js version to 22.12.0 and
+changes the MCP report contract. Review the migration notes before upgrading.
+
+### Added
+
+- [Context Impact](docs/impact.md) compares two committed Git trees for
+  Codex instruction loss, including unchanged nested files. The Action
+  accepts an optional baseline and can block new regressions.
+- Offline [MCP comparison](docs/mcp-review.md) supports required tools and
+  named snapshots. `mcp-wrap` previews MCP Diet 0.3.1 in JSON or Codex TOML.
+- In-memory `ctxwise demo`, an interactive example, a reproducible SDK history replay and an offline
+  [maintenance benchmark](benchmarks/maintenance/README.md).
+
+### Changed
+
+- The Action builds the selected source against its dependency lock. Checks
+  and their summaries now use the same execution. CI covers Node 22, 24 and 26.
+- `agents` and `budget` share Codex discovery estimates. The editor and
+  browser explain the assumptions behind their estimates.
+- The account client waits for initialization, distinguishes RPC errors
+  from timeouts and lets local servers shut down on EOF.
+
+### Migration
+
+- MCP reports now expose only declaration metadata. Missing totals are
+  null. Use `coverage` and `observations` before comparing measurements.
+- For Codex audits, select a dedicated local home directory. If the home
+  itself is a symlink or junction, supply its real target directly. The
+  audit skips linked configuration files.
+- Preview `sync --dry-run` first. Divergent contents require an explicit
+  `--from`. Replacements create exclusive backups. Markdown compaction
+  preserves comments and scopes duplicate removal to adjacent list items.
+- Upgrade the CLI and the explicitly invoked plugin together. Previous
+  versions of the Action do not recognize the new impact inputs.
+- The v1.6.0 Action invokes an unversioned CLI through `npx` and may pick up
+  2.x. Use `FramY2/ctxwise@v2.0.0` for the source-built Action. To keep the
+  old CLI, invoke `npx --yes @framy2/ctxwise@1.6.0` directly with your flags.
+
 ## [1.6.0] - 2026-11-29
 
 ### Added

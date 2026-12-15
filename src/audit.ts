@@ -1,4 +1,12 @@
-import { readdir, readFile, stat } from "node:fs/promises";
+import { constants } from "node:fs";
+import {
+  lstat,
+  open,
+  readdir,
+  readFile,
+  realpath,
+  stat,
+} from "node:fs/promises";
 import {
   basename,
   dirname,
@@ -6,10 +14,13 @@ import {
   join,
   relative,
   resolve,
+  sep,
 } from "node:path";
 
 import { parse as parseToml } from "smol-toml";
 import { parse as parseYaml } from "yaml";
+
+import { INVALID_CODEX_HOME, localHomePath } from "./codex-home.js";
 
 import {
   discoverGlobalGuidance,
@@ -296,33 +307,123 @@ async function selectPluginCandidates(
   return selected;
 }
 
+function isWithin(root: string, path: string): boolean {
+  const local = relative(root, path);
+  return !isAbsolute(local) && !/^\.\.(?:[\\/]|$)/.test(local);
+}
+
+// The operator chooses the home independently of the project. Its parent
+// may have platform aliases (e.g. /var on macOS), but a redirected home
+// must not select a different tree or a different user's sibling skills.
+async function checkedCodexHome(
+  input: string,
+): Promise<{ home?: string; userRoot?: string }> {
+  const selected = localHomePath(input);
+  const parent = dirname(selected);
+  const info = await lstat(selected).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return undefined;
+    throw new Error(INVALID_CODEX_HOME);
+  });
+  // Keep the caller's spelling of the parent for overlapping project and
+  // user skill roots (notably short Windows paths and macOS /var aliases).
+  // User-level .agents/skills can exist before Codex creates its own home.
+  if (!info) return { userRoot: parent };
+  if (!info.isDirectory() || info.isSymbolicLink())
+    throw new Error(INVALID_CODEX_HOME);
+  const directory = await realpath(selected);
+  const expectedParent = await realpath(parent);
+  if (
+    !directory.startsWith(join(expectedParent, sep)) ||
+    dirname(directory) !== expectedParent
+  ) {
+    throw new Error(INVALID_CODEX_HOME);
+  }
+  return { home: directory, userRoot: parent };
+}
+
+/** Read only a regular, direct child of the selected home. Never resolve a
+ * symlink to inspect its target. Confirm the opened file is the one checked. */
+async function readHomeToml(
+  home: string,
+  name: string,
+  findings: AuditFinding[],
+): Promise<string | undefined> {
+  if (!/^(?:config|[^/\\:\x00-\x1f]+\.config)\.toml$/.test(name))
+    return undefined;
+  const path = resolve(home, name);
+  if (!path.startsWith(home + sep) || dirname(path) !== home) return undefined;
+  const skip = () => {
+    findings.push({
+      code: "unsafe-audit-file",
+      severity: "warning",
+      message:
+        "A Codex configuration entry was not a regular file inside the selected home and was skipped.",
+      paths: ["codex-home/" + name],
+    });
+    return undefined;
+  };
+  const before = await lstat(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return undefined;
+    throw error;
+  });
+  if (!before) return undefined;
+  if (!before.isFile() || before.isSymbolicLink()) return skip();
+  const physical = await realpath(path);
+  if (!physical.startsWith(home + sep) || dirname(physical) !== home)
+    return skip();
+  const file = await open(
+    physical,
+    // A replacement FIFO between lstat and open must not stall the audit.
+    constants.O_RDONLY |
+      (constants.O_NOFOLLOW ?? 0) |
+      (constants.O_NONBLOCK ?? 0),
+  );
+  try {
+    const opened = await file.stat();
+    if (
+      !opened.isFile() ||
+      opened.dev !== before.dev ||
+      opened.ino !== before.ino
+    )
+      return skip();
+    return await file.readFile("utf8");
+  } finally {
+    await file.close();
+  }
+}
+
+/** Without a Codex home, inspect project sources only. */
 export async function auditCodexSurface(
-  options: AuditOptions,
+  options: Omit<AuditOptions, "codexHome"> & { codexHome?: string },
 ): Promise<AuditReport> {
   const sources: AuditSource[] = [];
   const findings: AuditFinding[] = [];
-  const configPath = join(options.codexHome, "config.toml");
+  const { home, userRoot } = options.codexHome
+    ? await checkedCodexHome(options.codexHome)
+    : {};
   const mcpServerNames = new Set<string>();
   const pluginStates = new Map<string, boolean>();
   let userConfig: Record<string, unknown> = {};
-  if (await exists(configPath)) {
-    const content = await readFile(configPath, "utf8");
-    sources.push(
-      await readSource(configPath, options.codexHome, "codex-home", "config"),
-    );
-    try {
-      userConfig = parseToml(content) as Record<string, unknown>;
-      collectConfigInventory(userConfig, mcpServerNames, pluginStates);
-    } catch {
-      findings.push({
-        code: "invalid-config",
-        severity: "error",
-        message: "Codex user config is not valid TOML.",
-        paths: [sourcePath(configPath, options.codexHome, "codex-home")],
-      });
+  if (home) {
+    const configPath = join(home, "config.toml");
+    const content = await readHomeToml(home, "config.toml", findings);
+    if (content !== undefined) {
+      sources.push(
+        await readSource(configPath, home, "codex-home", "config", content),
+      );
+      try {
+        userConfig = parseToml(content) as Record<string, unknown>;
+        collectConfigInventory(userConfig, mcpServerNames, pluginStates);
+      } catch {
+        findings.push({
+          code: "invalid-config",
+          severity: "error",
+          message: "Codex user config is not valid TOML.",
+          paths: [sourcePath(configPath, home, "codex-home")],
+        });
+      }
     }
   }
-
   const projectConfigPath = join(options.projectRoot, ".codex", "config.toml");
   let projectConfig: Record<string, unknown> = {};
   if (await exists(projectConfigPath)) {
@@ -348,48 +449,59 @@ export async function auditCodexSurface(
     }
   }
 
-  const activePluginCandidates = await selectPluginCandidates(
-    options.codexHome,
-    pluginStates,
-    findings,
-  );
+  let activePluginCandidates: PluginCandidate[] = [];
   const plugins: AuditedPlugin[] = [];
-  for (const candidate of activePluginCandidates) {
-    const pluginSkills = await walk(
-      join(candidate.root, "skills"),
-      (_path, name) => name === "SKILL.md",
-      5,
+  if (home) {
+    activePluginCandidates = await selectPluginCandidates(
+      home,
+      pluginStates,
+      findings,
     );
-    plugins.push({
-      name: candidate.name,
-      version: candidate.version,
-      path: sourcePath(candidate.root, options.codexHome, "codex-home"),
-      skillCount: pluginSkills.length,
-    });
-  }
+    for (const candidate of activePluginCandidates) {
+      const pluginSkills = await walk(
+        join(candidate.root, "skills"),
+        (_path, name) => name === "SKILL.md",
+        5,
+      );
+      plugins.push({
+        name: candidate.name,
+        version: candidate.version,
+        path: sourcePath(candidate.root, home, "codex-home"),
+        skillCount: pluginSkills.length,
+      });
+    }
 
-  const profileFiles = (
-    await readdir(options.codexHome, { withFileTypes: true }).catch(() => [])
-  )
-    .filter((entry) => entry.isFile() && entry.name.endsWith(".config.toml"))
-    .map((entry) => join(options.codexHome, entry.name));
-  for (const path of profileFiles.sort()) {
-    sources.push(
-      await readSource(path, options.codexHome, "codex-home", "profile"),
-    );
-  }
+    const profileFiles = (
+      await readdir(home, { withFileTypes: true }).catch(() => [])
+    )
+      .filter((entry) => entry.isFile() && entry.name.endsWith(".config.toml"))
+      .map((entry) => entry.name);
+    for (const name of profileFiles.sort()) {
+      const content = await readHomeToml(home, name, findings);
+      if (content !== undefined)
+        sources.push(
+          await readSource(
+            join(home, name),
+            home,
+            "codex-home",
+            "profile",
+            content,
+          ),
+        );
+    }
 
-  const globalGuidance = await discoverGlobalGuidance(options.codexHome);
-  if (globalGuidance) {
-    sources.push(
-      await readSource(
-        globalGuidance.path,
-        options.codexHome,
-        "codex-home",
-        "agents-guidance",
-        globalGuidance.content,
-      ),
-    );
+    const globalGuidance = await discoverGlobalGuidance(home);
+    if (globalGuidance) {
+      sources.push(
+        await readSource(
+          globalGuidance.path,
+          home,
+          "codex-home",
+          "agents-guidance",
+          globalGuidance.content,
+        ),
+      );
+    }
   }
   const projectGuidance = await discoverProjectGuidance({
     projectRoot: options.projectRoot,
@@ -424,35 +536,41 @@ export async function auditCodexSurface(
     );
   }
 
-  const skillRoots = [
-    join(options.codexHome, "skills"),
-    join(dirname(options.codexHome), ".agents", "skills"),
-    ...activePluginCandidates.map((candidate) =>
-      join(candidate.root, "skills"),
+  // Repository skill discovery follows the active path, never sibling packages.
+  const projectRoot = resolve(options.projectRoot);
+  const workingDirectory = resolve(options.workingDirectory ?? projectRoot);
+  const skillRoots = new Set<string>([join(projectRoot, ".codex", "skills")]);
+  for (
+    let dir = isWithin(projectRoot, workingDirectory)
+      ? workingDirectory
+      : projectRoot;
+    ;
+    dir = dirname(dir)
+  ) {
+    skillRoots.add(join(dir, ".agents", "skills"));
+    if (relative(projectRoot, dir) === "" || dirname(dir) === dir) break;
+  }
+  if (home) skillRoots.add(join(home, "skills"));
+  if (userRoot) skillRoots.add(join(userRoot, ".agents", "skills"));
+  for (const candidate of activePluginCandidates) {
+    skillRoots.add(join(candidate.root, "skills"));
+  }
+  const skillFiles = await Promise.all(
+    [...skillRoots].map((root) =>
+      walk(root, (_path, name) => name === "SKILL.md", 5),
     ),
-    join(options.projectRoot, ".agents", "skills"),
-    join(options.projectRoot, ".codex", "skills"),
-  ];
-  const skillFiles = (
-    await Promise.all(
-      skillRoots.map((root) =>
-        walk(root, (_path, name) => name === "SKILL.md", 5),
-      ),
-    )
-  )
-    .flat()
-    .sort();
+  );
   const skills: AuditedSkill[] = [];
   const descriptions = new Map<string, string[]>();
   const skillNames = new Map<string, string[]>();
-  for (const path of skillFiles) {
+  for (const path of [...new Set(skillFiles.flat())].sort()) {
     const content = await readFile(path, "utf8");
-    const userRoot = dirname(options.codexHome);
-    const displayPath = path.startsWith(options.projectRoot)
-      ? sourcePath(path, options.projectRoot, "project")
-      : path.startsWith(options.codexHome)
-        ? sourcePath(path, options.codexHome, "codex-home")
-        : sourcePath(path, userRoot, "user");
+    const displayPath =
+      !userRoot || isWithin(projectRoot, path)
+        ? sourcePath(path, projectRoot, "project")
+        : home && isWithin(home, path)
+          ? sourcePath(path, home, "codex-home")
+          : sourcePath(path, userRoot, "user");
     let metadata: Record<string, unknown> = {};
     try {
       metadata = parseFrontMatter(content);

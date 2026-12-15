@@ -33,7 +33,8 @@ describe("Multi-Agent Audit, Token Diet Compressor, and Sync", () => {
     expect(result.content).toContain(
       "// Comment inside code block stays untouched",
     );
-    expect(result.content).not.toContain("wastes startup tokens");
+    expect(result.content).toContain("wastes startup tokens");
+    expect(result.content.match(/Always run/g)).toHaveLength(1);
   });
 
   it("audits Claude Code, OpenAI Codex, and Cursor surfaces and synchronizes them", async () => {
@@ -64,6 +65,8 @@ describe("Multi-Agent Audit, Token Diet Compressor, and Sync", () => {
       expect(renderMultiAgentReport(initialReport)).toContain(
         "CtxWise multi-agent",
       );
+      expect(renderMultiAgentReport(initialReport)).toContain("(1 file)");
+      expect(renderMultiAgentReport(initialReport)).toContain("(0 files)");
 
       const syncResult = await syncAgentGuidance({
         projectRoot: root,
@@ -79,7 +82,7 @@ describe("Multi-Agent Audit, Token Diet Compressor, and Sync", () => {
         "utf8",
       );
       expect(claudeContent).toContain("# Engineering Rules");
-      expect(claudeContent).not.toContain("draft comment");
+      expect(claudeContent).toContain("draft comment");
       expect(cursorContent).toContain("alwaysApply: true");
 
       const syncedReport = await auditMultiAgentSurface({
@@ -112,11 +115,9 @@ describe("Multi-Agent Audit, Token Diet Compressor, and Sync", () => {
       });
       expect(drySync.dryRun).toBe(true);
 
-      const autoSync = await syncAgentGuidance({
-        projectRoot: root,
-        from: "auto",
-      });
-      expect(autoSync.sourcePath).toBe("AGENTS.md");
+      await expect(
+        syncAgentGuidance({ projectRoot: root, from: "auto" }),
+      ).rejects.toThrow(/--from/);
     });
   });
 

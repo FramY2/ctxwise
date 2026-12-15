@@ -1,7 +1,7 @@
 {
   "name": "ctxwise",
-  "version": "1.6.0",
-  "description": "CtxWise: local-first context firewall, MCP schema tree-shaker, budget guards, drift detection, and usage receipts.",
+  "version": "2.0.0",
+  "description": "Inspect Codex instructions, detect regressions between Git revisions and compare saved MCP tool lists locally with the CtxWise CLI.",
   "author": {
     "name": "CtxWise contributors"
   },
@@ -15,17 +15,25 @@
     "local-first"
   ],
   "skills": "./skills/",
+  "requires_local_executor": true,
+  "homepage": "https://framy2.github.io/ctxwise/",
+  "repository": "https://github.com/FramY2/ctxwise",
   "interface": {
     "displayName": "CtxWise",
-    "shortDescription": "Measure and guard Codex context locally",
-    "longDescription": "Get an immediate local context snapshot, enforce reviewable context budgets, audit Codex sources, compile safe profiles, detect capability drift, create redacted lockfiles, and render post-turn usage receipts without sending data to another service. Distinct from the unrelated PyPI project named ctxray.",
+    "shortDescription": "Review agent instructions",
+    "longDescription": "Use the separately installed CtxWise CLI to review which instructions fit in each directory, compare Git revisions and check whether an MCP tool list still includes required tools. Local checks need no model call.",
     "developerName": "CtxWise contributors",
-    "category": "Productivity",
+    "category": "Developer Tools",
+    "logo": "./assets/ctxwise-mark.svg",
+    "composerIcon": "./assets/ctxwise-mark.svg",
+    "websiteURL": "https://framy2.github.io/ctxwise/",
+    "supportURL": "https://github.com/FramY2/ctxwise/issues",
+    "privacyPolicyURL": "https://github.com/FramY2/ctxwise/blob/main/docs/privacy-security.md",
     "capabilities": ["Read", "Write"],
     "defaultPrompt": [
-      "Show my immediate Codex context snapshot with CtxWise.",
-      "Check my CtxWise context budget before a task.",
-      "Create a lean Codex profile with CtxWise."
+      "Use $ctxwise to show which project instructions fit in this directory.",
+      "Use $ctxwise to compare the last two commits for lost AGENTS.md instructions.",
+      "Use $ctxwise to check my repository's context budget."
     ],
     "brandColor": "#7657FF"
   }

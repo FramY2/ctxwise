@@ -75,7 +75,13 @@ export function refreshStatusBar(): void {
   statusBarItem.text = formatStatusBarText(summary);
 
   const md = new vscode.MarkdownString(formatStatusBarTooltip(summary), true);
-  md.isTrusted = true;
+  md.isTrusted = {
+    enabledCommands: [
+      "ctxwise.runFullAudit",
+      "ctxwise.scanSecrets",
+      "ctxwise.inspectMcpTax",
+    ],
+  };
   md.supportThemeIcons = true;
   statusBarItem.tooltip = md;
 
@@ -130,7 +136,7 @@ export function activate(context: vscode.ExtensionContext): void {
       runCtxwiseCliInTerminal("shield --fail-on-risk");
     }),
     vscode.commands.registerCommand("ctxwise.inspectMcpTax", () => {
-      runCtxwiseCliInTerminal("mcp-xray --probe-stdio");
+      runCtxwiseCliInTerminal("mcp-xray");
     }),
     vscode.commands.registerCommand("ctxwise.refreshStatus", () => {
       refreshStatusBar();

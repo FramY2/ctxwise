@@ -137,7 +137,7 @@ describe("ctxwise-vscode analyzer parity (v1.3.0)", () => {
     const pkg = JSON.parse(
       readFileSync(join(vscodeDir, "package.json"), "utf8"),
     ) as Record<string, unknown>;
-    expect(pkg["version"]).toBe("1.6.0");
+    expect(pkg["version"]).toBe("2.0.0");
     expect(pkg["icon"]).toBe("icon.png");
     expect(pkg["license"]).toBe("Apache-2.0");
     expect(pkg["repository"]).toBeTruthy();
@@ -174,7 +174,7 @@ describe("ctxwise-vscode analyzer parity (v1.3.0)", () => {
   });
 });
 
-describe("docs/index.html v1.6.0 Browser Shield & Auto-Fix parity", () => {
+describe("docs/index.html v2.0.0 Browser Shield & Auto-Fix parity", () => {
   const repoRoot = join(vscodeDir, "..", "..");
   const htmlPath = join(repoRoot, "docs", "index.html");
 
@@ -218,6 +218,7 @@ describe("docs/index.html v1.6.0 Browser Shield & Auto-Fix parity", () => {
       autoFixMcpCode: makeEl(),
       autoFixWireTapCode: makeEl(),
     };
+    const clipboard: string[] = [];
     const sandbox: Record<string, unknown> = {
       Math,
       JSON,
@@ -247,20 +248,41 @@ describe("docs/index.html v1.6.0 Browser Shield & Auto-Fix parity", () => {
       },
       navigator: {
         clipboard: {
-          async writeText() {},
+          async writeText(value: string) {
+            clipboard.push(value);
+          },
         },
       },
     };
     runInNewContext(scriptMatch[1], sandbox);
-    return { html, els, sandbox };
+    return { html, els, sandbox, clipboard };
   }
 
-  it("displays v1.6.0, mcp-diet v0.2.0, and agent-wire-tap v0.3.0 versions", () => {
+  it("displays v2.0.0, mcp-diet v0.3.1, and agent-wire-tap v0.3.0 versions", () => {
     const html = readFileSync(htmlPath, "utf8");
-    expect(html).toContain("v1.6.0");
-    expect(html).toContain("v0.2.0");
+    expect(html).toContain("v2.0.0");
+    expect(html).toContain("v0.3.1");
     expect(html).toContain("v0.3.0");
-    expect(html).not.toContain("v1.5.0");
+    expect(html).not.toContain("v1.6.0");
+    expect(html).toContain('href="./impact.html"');
+    expect(html).toContain("Explore Context Impact");
+    expect(html).toContain('property="og:image"');
+    expect(html).toContain('name="twitter:card"');
+    expect(html).toMatch(/hypothetical/i);
+    expect(html).toMatch(/no\s+caching/i);
+    expect(html).toMatch(/API equivalent/i);
+    expect(html).toMatch(/no\s+(?:actual\s+)?charge/i);
+    expect(html).toContain('download="synthetic-trace.jsonl"');
+    const data = /href="data:application\/x-ndjson;charset=utf-8,([^"]+)"/.exec(
+      html,
+    )?.[1];
+    expect(data).toBeTruthy();
+    const trace = JSON.parse(decodeURIComponent(data!));
+    expect(
+      JSON.parse(trace.rawBody).tools.map(
+        (tool: { name: string }) => tool.name,
+      ),
+    ).toEqual(["list_files", "read_file"]);
   });
 
   it("flags unpinned npx -y runners and inline auth headers while allowing pinned packages and env refs", async () => {
@@ -319,7 +341,7 @@ describe("docs/index.html v1.6.0 Browser Shield & Auto-Fix parity", () => {
         },
         wrapped: {
           command: "npx",
-          args: ["-y", "@framy2/mcp-diet@0.2.0", "--", "node", "srv.js"],
+          args: ["-y", "@framy2/mcp-diet@0.3.1", "--", "node", "srv.js"],
         },
         remote: { url: "https://mcp.example.com/sse" },
       },
@@ -328,7 +350,7 @@ describe("docs/index.html v1.6.0 Browser Shield & Auto-Fix parity", () => {
 
     expect(els.autoFixPanel.style.display).toBe("block");
     expect(els.autoFixWireTapCode.textContent).toBe(
-      'npx @framy2/agent-wire-tap@0.3.0 --passthrough --assert-tools-sorted --assert-cache-breakpoint-covers-tools --assert-no-prefix-divergence -- claude -p "healthcheck"',
+      "npx @framy2/agent-wire-tap@0.3.0 --replay synthetic-trace.jsonl --assert-tools-sorted",
     );
     const wrapped = JSON.parse(els.autoFixMcpCode.textContent) as {
       mcpServers: Record<
@@ -339,7 +361,7 @@ describe("docs/index.html v1.6.0 Browser Shield & Auto-Fix parity", () => {
     expect(wrapped.mcpServers["github"]?.command).toBe("npx");
     expect(wrapped.mcpServers["github"]?.args).toEqual([
       "-y",
-      "@framy2/mcp-diet@0.2.0",
+      "@framy2/mcp-diet@0.3.1",
       "--max-desc",
       "160",
       "--max-result-kb",
@@ -353,16 +375,8 @@ describe("docs/index.html v1.6.0 Browser Shield & Auto-Fix parity", () => {
     expect(wrapped.mcpServers["github"]?.env).toEqual({
       GITHUB_PERSONAL_ACCESS_TOKEN: "${GITHUB_TOKEN}",
     });
-    expect(wrapped.mcpServers["wrapped"]?.args).toEqual([
-      "-y",
-      "@framy2/mcp-diet@0.2.0",
-      "--",
-      "node",
-      "srv.js",
-    ]);
-    expect(wrapped.mcpServers["remote"]).toEqual({
-      url: "https://mcp.example.com/sse",
-    });
+    expect(wrapped.mcpServers["wrapped"]).toBeUndefined();
+    expect(wrapped.mcpServers["remote"]).toBeUndefined();
 
     // Preserves .vscode/mcp.json "servers" key and adds --read-only when toggled
     els.autoFixReadOnly.checked = true;
@@ -404,8 +418,111 @@ describe("docs/index.html v1.6.0 Browser Shield & Auto-Fix parity", () => {
     expect(els.shieldAlert.innerHTML).toContain("&lt;img");
     expect(els.shieldAlert.innerHTML).toContain("&lt;svg");
     expect(els.autoFixMcpCode.innerHTML).toBe("");
-    expect(els.autoFixMcpCode.textContent).toContain(
-      '<img src=x onerror=\\"alert(1)\\">',
-    );
+    expect(els.autoFixMcpCode.textContent).not.toContain("<img");
+  });
+
+  it("never copies raw env, URL, headers or opaque arguments, including on skipped entries", async () => {
+    const { els, sandbox, clipboard } = await loadWebSandbox();
+    const recalc = sandbox["recalculate"] as () => void;
+    els.mcpInput.value = JSON.stringify({
+      mcpServers: {
+        docs: {
+          command: "node",
+          args: ["demo.mjs"],
+          env: { API_KEY: "private-demo-sentinel" },
+        },
+        api: {
+          url: "https://private-url",
+          headers: { Authorization: "Bearer private-header" },
+        },
+        wrapped: {
+          command: "npx",
+          args: [
+            "-y",
+            "@framy2/mcp-diet@0.3.1",
+            "--",
+            "node",
+            "main.js",
+            "private-param",
+          ],
+        },
+        unsafe: {
+          command: "node",
+          args: ["demo.mjs", "--token", "private-argument"],
+        },
+        folder: { command: "node", args: ["demo.mjs"], cwd: "/private-path" },
+        opaque: { command: "private-command", args: ["private-standalone"] },
+      },
+    });
+    recalc();
+    const snippet = els.autoFixMcpCode.textContent;
+    expect(snippet).not.toContain("private-");
+    expect(JSON.parse(snippet).mcpServers.docs.env.API_KEY).toBe("${API_KEY}");
+    const copy = sandbox["copyAutoFix"] as (kind: string, btn: object) => void;
+    copy("mcp", { textContent: "Copy" });
+    expect(clipboard).toEqual([snippet]);
+    els.mcpInput.value = "{broken";
+    recalc();
+    copy("mcp", { textContent: "Copy" });
+    expect(clipboard).toEqual([snippet]);
+  });
+
+  it("does not infer savings just because a catalog is wrapped", async () => {
+    const { els, sandbox } = await loadWebSandbox();
+    const recalc = sandbox["recalculate"] as () => void;
+    els.mcpInput.value = JSON.stringify({
+      mcpServers: {
+        github: { command: "npx", args: ["-y", "@org/github@1.2.3"] },
+      },
+    });
+    recalc();
+    const original = els.perTurnTokens.textContent;
+    expect(original).toMatch(/^~/);
+    els.mcpInput.value = JSON.stringify({
+      mcpServers: {
+        github: {
+          command: "npx",
+          args: [
+            "-y",
+            "@framy2/mcp-diet@0.3.1",
+            "--read-only",
+            "--max-desc",
+            "160",
+            "--",
+            "github",
+          ],
+        },
+      },
+    });
+    recalc();
+    expect(els.perTurnTokens.textContent).toBe(original);
+  });
+
+  it("labels malformed input as unknown, keeps disabled TOML servers out and ignores invalid sample counts", async () => {
+    const { els, sandbox } = await loadWebSandbox();
+    const recalc = sandbox["recalculate"] as () => void;
+    for (const invalid of [
+      "{malformed",
+      "null",
+      '{"servers":[]}',
+      '{"mcpServers":{"bad":null}}',
+    ]) {
+      els.mcpInput.value = invalid;
+      recalc();
+      expect(els.mcpStats.textContent).toBe("Unknown");
+      expect(els.sessionTokens.textContent).toBe("Unknown");
+    }
+    els.guidanceInput.value = "";
+    els.mcpInput.value = "[mcp_servers.docs]\nenabled = false";
+    recalc();
+    expect(els.perTurnTokens.textContent).toBe("~0 tok");
+    els.mcpInput.value = JSON.stringify({
+      mcpServers: {
+        docs: { estimatedTools: -2, estimatedSchemaTokens: "Infinity" },
+      },
+    });
+    recalc();
+    expect(els.mcpStats.textContent).toBe("1 srv · ~12 tools");
+    expect(els.perTurnTokens.textContent).toBe("~3,120 tok");
   });
 });
