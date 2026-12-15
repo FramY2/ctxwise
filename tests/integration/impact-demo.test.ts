@@ -1,9 +1,10 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { resolve } from "node:path";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { describe, it, expect } from "vitest";
 import { compareMcpManifests } from "../../src/mcp-compare.js";
+import { withTempDir } from "../support/temp.js";
 const exec = promisify(execFile);
 const root = resolve(import.meta.dirname, "../..");
 describe("published examples", () => {
@@ -45,6 +46,24 @@ describe("published examples", () => {
       { cwd: root, timeout: 15_000 },
     );
     const result = JSON.parse(stdout);
+    await withTempDir("ctxwise-no-checkout-", async (cwd) => {
+      const { stdout: demo } = await exec(
+        process.execPath,
+        [
+          resolve(root, "node_modules/tsx/dist/cli.mjs"),
+          resolve(root, "src/cli.ts"),
+          "demo",
+          "--json",
+        ],
+        { cwd, timeout: 15_000 },
+      );
+      expect(JSON.parse(demo)).toEqual({
+        ...result,
+        base: "demo-before",
+        head: "demo-after",
+      });
+      expect(await readdir(cwd)).toEqual([]);
+    });
     expect(result.summary).toMatchObject({
       scopes: 3,
       regressions: 1,

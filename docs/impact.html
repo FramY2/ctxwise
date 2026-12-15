@@ -659,13 +659,16 @@
           </video>
         </details>
         <div class="row command">
-          <code>npm run demo:impact</code
+          <code>npx @framy2/ctxwise@2 demo</code
           ><button id="copy">Copy command</button>
         </div>
         <p class="caveat" id="copy-status" role="status">
-          From a CtxWise 2.0 checkout with dependencies installed. The default
-          example runs offline. Add <code>-- --sdk</code> to verify the four
-          public files and their SHA-256 hashes.
+          Requires Node.js 22.12+. The first run can download CtxWise. The
+          synthetic example runs in memory using the default 1,024-byte edit.
+          <a
+            href="https://github.com/FramY2/ctxwise/blob/main/docs/impact.md#reproduce-the-two-examples"
+            >Reproduce both Git examples</a
+          >.
         </p>
       </section>
     </main>
@@ -728,11 +731,11 @@
       };
       byId("copy").onclick = async () => {
         try {
-          await navigator.clipboard.writeText("npm run demo:impact");
+          await navigator.clipboard.writeText("npx @framy2/ctxwise@2 demo");
           byId("copy").textContent = "Copied";
         } catch {
           byId("copy-status").textContent =
-            "Select and copy the command above, then run it from your CtxWise checkout.";
+            "Select and copy the command above, then run it in your terminal.";
         }
       };
       draw();

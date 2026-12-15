@@ -56,6 +56,7 @@ import {
 import { parseExecJsonl } from "./events.js";
 import {
   analyzeImpact,
+  demoImpact,
   renderImpactMarkdown,
   renderImpactText,
 } from "./impact.js";
@@ -810,6 +811,21 @@ program
     });
     const catalog = await loadPriceCatalog();
     process.stdout.write(`Price catalog ${catalog.effectiveDate}: ok\n`);
+  });
+
+program
+  .command("demo")
+  .description("Try Context Impact on a synthetic monorepo entirely in memory")
+  .option("--json", "Print structured JSON", false)
+  .action((options) => {
+    const report = demoImpact();
+    if (options.json) printJson(report);
+    else {
+      process.stdout.write(
+        "Synthetic monorepo · only the root AGENTS.md grew by 1,024 bytes\n\n" +
+          renderImpactText(report),
+      );
+    }
   });
 
 program

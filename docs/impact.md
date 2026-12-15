@@ -1,12 +1,10 @@
 # Context Impact
 
 An instruction file can lose space when only its parent changes. Run a read-only
-comparison against local Git objects from a CtxWise checkout.
+comparison against local Git objects in your repository with Node.js 22.12+.
 
 ```sh
-npm ci
-npm run build
-node dist/cli.js impact --project ../your-repo --base HEAD~1 --head HEAD
+npx @framy2/ctxwise@2 impact --base HEAD~1 --head HEAD
 ```
 
 `--base` is required. `--head` defaults to `HEAD`. To isolate changes since
@@ -57,10 +55,9 @@ or submodule contents. For a live directory's local settings, use
 
 ## GitHub Actions
 
-For a trial **inside the CtxWise checkout**, use the checked-out composite
-action as in [CI](../.github/workflows/ci.yml). For another repository,
-replace `./` with `FramY2/ctxwise@` followed by the reviewed 40-character
-commit ID containing the Action. Version 1 of the action predates these inputs.
+Use the v2 Action from GitHub. For an immutable reference, replace
+`v2.0.0` with its reviewed 40-character commit ID. Inside a CtxWise checkout
+you can use `./` as in [CI](../.github/workflows/ci.yml).
 
 ```yaml
 name: Review instructions
@@ -75,7 +72,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: ./
+      - uses: FramY2/ctxwise@v2.0.0
         with:
           impact-base: ${{ github.event.pull_request.base.sha }}
           impact-head: HEAD
@@ -105,7 +102,8 @@ project-specific checks. A failed gate does not suppress the remaining checks.
 
 ## Reproduce the two examples
 
-`npm run demo:impact` needs no network after installation. A temporary
+`npx @framy2/ctxwise@2 demo` runs the example in memory after installation.
+For a Git-backed replay, run `npm ci` and `npm run demo:impact` in a CtxWise checkout. A temporary
 repository contains two services with 1,536 and 900 bytes of local guidance.
 The root grows from 30,720 to 31,744 bytes. Billing loses 512 bytes and
 search still fits. The [interactive version](impact.html) lets you change

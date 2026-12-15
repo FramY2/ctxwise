@@ -11,7 +11,8 @@ node dist/cli.js mcp-compare examples/mcp/before.json examples/mcp/after.json --
 
 The first command exits 2 because the candidate dropped `restore`.
 The second succeeds with two remaining tools. Repeat `--must-keep` for
-multiple requirements. A name without a server must be unambiguous. For
+multiple requirements. A name without a server must be unambiguous. Use
+`--must-keep backup/@team/restore` for a scoped tool on server `backup`. For
 unqualified anonymous snapshots, use a plain tool name. Removing other
 tools is informational. Use a separate contract test to verify arguments
 and run a controlled fixture to check behavior.

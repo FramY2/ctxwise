@@ -22,7 +22,8 @@ It includes no MCP server.
    The two commits must be present locally.
 
 For a published Git source, use `codex plugin marketplace add FramY2/ctxwise`.
-Check the installed version before using preview commands.
+Install the matching CLI with `npm install --global @framy2/ctxwise@2`.
+Check `ctxwise --version` and try `ctxwise demo` before reviewing a repository.
 
 ## Verification
 

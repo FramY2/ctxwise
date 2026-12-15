@@ -41,7 +41,7 @@ promised until their tests and compatibility gates land.
   largest known contributor against command-line or reviewable strict-YAML
   limits; CI remains opt-in and unmeasured config/MCP surfaces remain unknown.
 
-## 2.0 candidate
+## v2.0 — shipped in this repository
 
 - [Context Impact](impact.md) for committed instruction changes and descendant scopes.
 - [MCP tool checks](mcp-review.md) with required recovery tools and offline fixtures.

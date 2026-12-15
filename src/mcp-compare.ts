@@ -44,7 +44,11 @@ export function compareMcpManifests(
   const after = inventory(candidate);
   const missingRequired: string[] = [];
   for (const required of new Set(mustKeep)) {
-    const slash = required.lastIndexOf("/");
+    // Both sides of server/tool can be scoped. Skip only the server's scope.
+    const slash = required.indexOf(
+      "/",
+      required.startsWith("@") ? required.indexOf("/") + 1 : 0,
+    );
     if (
       !isMcpIdentifier(required) &&
       !(

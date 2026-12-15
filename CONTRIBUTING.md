@@ -44,7 +44,7 @@ The easiest way to make your first contribution to CtxWise is adding a curated s
 
 ## Development setup
 
-Install Git and Node 22.12 or later. CI covers Node 22 and 24.
+Install Git and Node 22.12 or later. CI covers Node 22, 24 and 26.
 
 ```shell
 npm ci

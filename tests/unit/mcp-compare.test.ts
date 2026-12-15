@@ -57,6 +57,24 @@ describe("offline MCP manifest comparison", () => {
     });
   });
 
+  it("can qualify scoped tools on both plain and scoped servers", () => {
+    const tools = [{ name: "@team/restore" }];
+    const before = { servers: { a: { tools }, "@org/b": { tools } } };
+    const after = { servers: { "@org/b": { tools } } };
+    expect(() => compareMcpManifests(before, after, ["@team/restore"])).toThrow(
+      /ambiguous/i,
+    );
+    expect(
+      compareMcpManifests(before, after, [
+        "a/@team/restore",
+        "@org/b/@team/restore",
+      ]).missingRequired,
+    ).toEqual(["a/@team/restore"]);
+    expect(() =>
+      compareMcpManifests(before, after, ["a/team/restore"]),
+    ).toThrow(/invalid/i);
+  });
+
   it.each([
     null,
     {},

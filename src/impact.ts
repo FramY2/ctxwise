@@ -307,6 +307,38 @@ export function analyzeRootGuidance(input: {
   );
 }
 
+/** Same fixture as scripts/replay-impact.mjs, without Git or a working tree. */
+export function demoImpact(): ImpactReport {
+  const blobs = new Map<string, ImpactBlob>();
+  const tree = (rootBytes: number): GuidanceTree => {
+    const result: GuidanceTree = new Map();
+    for (const [directory, bytes] of [
+      [".", rootBytes],
+      ["services/billing", 1536],
+      ["services/search", 900],
+    ] as const) {
+      const path = posix.join(directory, "AGENTS.md");
+      const data = Buffer.alloc(bytes, directory === "." ? "a" : "b");
+      const oid = createHash("sha256").update(data).digest("hex");
+      blobs.set(oid, { data, bytes, empty: false });
+      result.set(directory, [{ path, oid, regular: true }]);
+    }
+    return result;
+  };
+  return compareTrees(
+    {
+      base: "demo-before",
+      head: "demo-after",
+      before: tree(30720),
+      after: tree(31744),
+      blobs,
+      warnings: new Set<string>(),
+    },
+    DEFAULT_PROJECT_DOC_MAX_BYTES,
+    guidanceCandidateFilenames([]),
+  );
+}
+
 function compareTrees(
   {
     base,

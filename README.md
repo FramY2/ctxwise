@@ -13,32 +13,29 @@ budgets and configuration changes for Codex, Claude Code and Cursor.
 
 ## Try it in a minute
 
-**2.0 preview.** The new commands below run from this checkout. The registry
-badge shows the published version. Use Node.js 22.12+ and Git.
+With Node.js 22.12 or later, run this from any directory.
 
 ```sh
-npm ci
-npm run demo:impact
+npx @framy2/ctxwise@2 demo
 ```
 
-The demo creates a disposable repository. Only the root file changes. The
-instructions in `services/billing` lose 512 bytes while `services/search`
-still fits. After dependency installation the example works offline, with no
-account, model, or session logs. Open [the interactive example](docs/impact.html)
-in a browser to change the size yourself.
+Look for **1 regression**. Adding 1,024 bytes to the root file leaves
+512 bytes of `services/billing/AGENTS.md` out of the default budget.
+The entire `services/search` file still fits. The first run can download the
+package. The example runs in memory without reading your project or calling
+a model. [Change the size in your browser](https://framy2.github.io/ctxwise/impact.html).
 
-To check a trusted project with the published CLI today, run
-`npx @framy2/ctxwise@1.6.0 codex-doctor` from a working directory of interest.
-The first `npx` run can download the package. This command checks the local
-instruction chain without launching MCP servers or modifying instructions.
+Upgrading from 1.x? Read the [migration notes](CHANGELOG.md#migration)
+for Node.js, MCP report changes, sync behavior and GitHub Actions.
 
 ## Review a change
 
-After the build, specify the Git repository and two reachable revisions.
+From a Git repository with at least two commits, compare the last change
+or check a branch against a local copy of `origin/main`.
 
 ```sh
-node dist/cli.js impact --project ../my-repo --base HEAD~1 --head HEAD
-node dist/cli.js impact --project ../my-repo --base origin/main --markdown --fail-on-regression
+npx @framy2/ctxwise@2 impact --base HEAD~1 --head HEAD
+npx @framy2/ctxwise@2 impact --base origin/main --markdown --fail-on-regression
 ```
 
 The comparison uses committed Git bytes. Uncommitted edits and personal
@@ -58,7 +55,7 @@ intentional deletions before enabling blocking mode.
 
 ### A public example
 
-[Watch the 30-second replay](docs/ctxwise-impact.mp4) · [Explore the byte budget](docs/impact.html)
+[Watch the 30-second replay](https://framy2.github.io/ctxwise/ctxwise-impact.mp4) · [Explore the byte budget](https://framy2.github.io/ctxwise/impact.html)
 
 In the OpenAI Agents SDK for Python, a [2,182-byte change](https://github.com/openai/openai-agents-python/commit/1816d2e9f93a0d7265094ec3c9c6c312ae5c3aff)
 took the root instructions past the default limit. Before the
@@ -66,7 +63,9 @@ took the root instructions past the default limit. Before the
 the cutoff fell on line 185 and the testing section began on line 187.
 The maintainers brought the file down to 16,627 bytes.
 
-Run `npm run demo:impact -- --sdk` to fetch four public, SHA-256-checked
+From a CtxWise checkout, run `npm ci` and `npm run demo:impact` to replay the
+synthetic example in a temporary Git repository. Then run
+`npm run demo:impact -- --sdk` to fetch four public, SHA-256-checked
 instruction files from GitHub and replay both changes locally. This is an
 independent retrospective. It measures the root document under one explicit
 limit. It makes no claim about model behavior or adoption by OpenAI.
@@ -76,6 +75,7 @@ limit. It makes no claim about model behavior or adoption by OpenAI.
 
 A shorter MCP catalog can remove a tool your team only needs during recovery.
 Compare complete, saved `tools/list` responses locally before changing a server.
+Run these examples from the CtxWise checkout after `npm ci` and `npm run build`.
 
 ```sh
 # Expected failure (exit 2). The reduced catalog has dropped restore.
@@ -137,7 +137,7 @@ Run `--help` on any command for the full list of flags.
 - [VS Code and Cursor](editors/vscode) show local file estimates and offer
   review commands.
 - For Claude Code, use `/plugin marketplace add FramY2/ctxwise` and
-  `/plugin install ctxwise@ctxwise`. Check the version before using preview commands.
+  `/plugin install ctxwise@ctxwise`. Use the matching 2.x CLI.
 
 ## Evidence and contributions
 
