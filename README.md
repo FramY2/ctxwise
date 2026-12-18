@@ -104,7 +104,7 @@ Run `--help` on any command for the full list of flags.
 | Preview server removal           | `mcp-prune --disable demo --dry-run`                      | Targeted configuration changes                                                                |
 | Check context files              | `shield --fail-on-risk`                                   | Static findings, optional SARIF, no guarantee every risk is caught                            |
 | Check a budget                   | `budget --agent codex --max-known-tokens 4000`            | Estimated known tokens. Add `--fail-on-exceed` for CI                                         |
-| Inspect stack presets            | `preset`                                                  | [23 budget templates](presets). Applying a preset or running `init` can write project files   |
+| Inspect stack presets            | `preset`                                                  | [24 budget templates](presets). Applying a preset or running `init` can write project files   |
 | Track configuration              | `lock --all-agents` then `drift --fail-on-drift`          | Creates a redacted baseline, then compares it against local files                             |
 | Inspect a profile or prompt      | `profile policy.yaml --dry-run`, `map`, `xray input.json` | Generated TOML, Mermaid map or a prompt-size estimate                                         |
 | Review reported usage            | `receipt usage.jsonl --model MODEL_ID`                    | Counters from an explicitly supplied Codex result                                             |

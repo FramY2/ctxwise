@@ -5,6 +5,11 @@ and semantic versioning.
 
 ## [Unreleased]
 
+### Added
+
+- `android-compose` stack preset for Kotlin, Jetpack Compose, and Hilt with
+  guidance for screen state, dependency injection, and UI testing.
+
 ## [2.0.0] - 2026-12-15
 
 This release raises the minimum Node.js version to 22.12.0 and
