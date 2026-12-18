@@ -56,7 +56,7 @@ or submodule contents. For a live directory's local settings, use
 ## GitHub Actions
 
 Use the v2 Action from GitHub. For an immutable reference, replace
-`v2.0.0` with its reviewed 40-character commit ID. Inside a CtxWise checkout
+`v2.1.0` with its reviewed 40-character commit ID. Inside a CtxWise checkout
 you can use `./` as in [CI](../.github/workflows/ci.yml).
 
 ```yaml
@@ -72,7 +72,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: FramY2/ctxwise@v2.0.0
+      - uses: FramY2/ctxwise@v2.1.0
         with:
           impact-base: ${{ github.event.pull_request.base.sha }}
           impact-head: HEAD
