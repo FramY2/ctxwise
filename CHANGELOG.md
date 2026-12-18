@@ -5,10 +5,13 @@ and semantic versioning.
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-18
+
 ### Added
 
 - `android-compose` stack preset for Kotlin, Jetpack Compose, and Hilt with
   guidance for screen state, dependency injection, and UI testing.
+  Thanks to @Pybsama for [#78](https://github.com/FramY2/ctxwise/pull/78).
 
 ## [2.0.0] - 2026-12-15
 
