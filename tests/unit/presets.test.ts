@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
+import { parse as parseYaml } from "yaml";
 
 import {
   applyPresetToProject,
@@ -23,6 +24,31 @@ describe("Community Stack Presets", () => {
     expect(names).toContain("python-fastapi");
     expect(names).toContain("rust-cargo");
     expect(names).toContain("mcp-server-dev");
+  });
+
+  it("writes the Android Compose budget and both project guides", async () => {
+    await withTempDir("ctxwise-android-", async (root) => {
+      await applyPresetToProject({
+        presetName: "android-compose",
+        projectRoot: root,
+        writeGuidance: true,
+      });
+
+      const budget = await readFile(join(root, "ctxwise.budget.yaml"), "utf8");
+      expect(parseYaml(budget)).toEqual({
+        version: 1,
+        maxKnownTokens: 2800,
+        maxContributorTokens: 1000,
+        unknown: "warn",
+      });
+
+      for (const file of ["AGENTS.md", "CLAUDE.md"]) {
+        const guidance = await readFile(join(root, file), "utf8");
+        expect(guidance).toContain("Kotlin + Jetpack Compose + Hilt");
+        expect(guidance).toContain("hiltViewModel()");
+        expect(guidance).toContain("collectAsStateWithLifecycle()");
+      }
+    });
   });
 
   it("applies the Java Spring Boot preset with its budget and guidance", async () => {

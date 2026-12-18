@@ -1,0 +1,15 @@
+name: android-compose
+stack: Kotlin + Jetpack Compose + Hilt
+description: Context budget and guidance for screen state, dependency injection, and UI tests in Android Compose apps.
+budget:
+  maxKnownTokens: 2800
+  maxContributorTokens: 1000
+  unknown: warn
+recommendedMcpServers:
+  - github
+rules:
+  - "Inject repositories into an `@HiltViewModel` through its `@Inject` constructor. Obtain the ViewModel with `hiltViewModel()` at the navigation destination."
+  - "Expose screen state as a read-only `StateFlow`. Call `collectAsStateWithLifecycle()` at the screen boundary and pass state and event callbacks to child composables."
+  - "Move blocking I/O into `withContext(ioDispatcher)` inside repository suspend functions. Inject the dispatcher so tests can control scheduling."
+  - "Keep small UI values such as a search query in `rememberSaveable`. Save an item ID and reload the record after recreation."
+  - "In Compose tests, find a control by its text or content description, call `performClick()`, and verify the resulting UI with `assertIsDisplayed()`."
