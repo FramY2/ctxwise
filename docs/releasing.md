@@ -17,10 +17,14 @@ npm trust github @framy2/ctxwise --file release.yml --repo FramY2/ctxwise --envi
 The owner/repository must exactly match `package.json`. The GitHub workflow uses
 Node 24, npm 12, OIDC permission, the `npm` environment, and no long-lived npm
 token. If the manually bootstrapped version already exists, the workflow
-verifies it and skips a duplicate publish.
+verifies it and skips a duplicate publish. The job checks the exact tag and
+runs the package dry run on that revision. Only a successful npm response
+listing versions of this package can establish that a version is missing.
+A missing package, invalid response or outage stops the job. Retry after
+the registry is reachable and the package has been bootstrapped.
 
-No GitHub owner is hard-coded in this source tree because repository ownership is
-a publisher decision, not a safe build-time assumption.
+Confirm the repository and npm scope with the maintainer before changing
+either. The release guard checks the expected public package name.
 
 ## Release checklist
 
@@ -29,6 +33,7 @@ npm ci
 npm run check
 npm run build
 npm run validate:plugin
+node --test tests/release-guard.test.mjs
 npm pack --dry-run
 ```
 

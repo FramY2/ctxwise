@@ -25,32 +25,31 @@ jobs:
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
 
+      - name: Require the exact package tag for every trigger
+        run: node scripts/release-guard.mjs tag
+
       - name: Install an OIDC-capable npm CLI
         run: npm install --global npm@12.0.2
 
       - name: Install locked dependencies
         run: npm ci
 
-      - name: Verify release tag matches package version
-        run: node -e "const p=require('./package.json');if(process.env.GITHUB_REF_NAME!=='v'+p.version)throw new Error('Release tag must be v'+p.version)"
-
       - name: Run complete quality gate
         run: npm run check && npm run build && npm run validate:plugin
 
-      - name: Check whether this version is already published
+      - name: Exercise release rules with a simulated registry
+        run: node --test tests/release-guard.test.mjs
+
+      - name: Inspect npm package contents for this tag
+        run: npm pack --dry-run
+
+      - name: Check the published versions on npm
         id: registry
-        run: |
-          package_name=$(node -p "require('./package.json').name")
-          package_version=$(node -p "require('./package.json').version")
-          if npm view "$package_name@$package_version" version --json >/dev/null 2>&1; then
-            echo "published=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "published=false" >> "$GITHUB_OUTPUT"
-          fi
+        run: node scripts/release-guard.mjs registry
 
       - name: Publish through npm trusted publishing
-        if: steps.registry.outputs.published != 'true'
-        run: npm publish --access public
+        if: steps.registry.outputs.published == 'false'
+        run: npm publish --access public --registry=https://registry.npmjs.org
 
       - name: Confirm pre-published bootstrap version
         if: steps.registry.outputs.published == 'true'
