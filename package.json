@@ -1,6 +1,6 @@
 {
   "name": "@framy2/ctxwise",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "Review changes to nested AGENTS.md instructions, compare MCP tool manifests and check context budgets locally or in GitHub Actions.",
   "type": "module",
   "bin": {

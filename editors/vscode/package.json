@@ -2,7 +2,7 @@
   "name": "ctxwise-vscode",
   "displayName": "CtxWise — AI Context Firewall & MCP Token Profiler",
   "description": "Inspect Codex root instructions, MCP declarations and potential secrets. See local heuristic estimates for guidance files and tool catalogs in the status bar.",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "publisher": "FramY2",
   "license": "Apache-2.0",
   "icon": "icon.png",
