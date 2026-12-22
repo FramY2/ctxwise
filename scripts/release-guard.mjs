@@ -1,4 +1,4 @@
-import { appendFileSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 const name = "@framy2/ctxwise";
@@ -46,7 +46,7 @@ export function checkTag(pkg, env) {
 // A failed request (including a package-level 404) never permits publication.
 export async function published(pkg, env, request) {
   checkTag(pkg, env);
-  const response = await request(registry + "/" + name.replace("/", "%2F"), {
+  const response = await request(registry + "/" + name.replaceAll("/", "%2F"), {
     redirect: "error",
     signal: AbortSignal.timeout(15000),
     cache: "no-store",
@@ -90,10 +90,10 @@ if (
   );
   if (process.argv[2] === "tag") {
     checkTag(pkg, process.env);
-  } else if (process.argv[2] === "registry" && process.env.GITHUB_OUTPUT) {
-    const found = await published(pkg, process.env, fetch);
-    appendFileSync(process.env.GITHUB_OUTPUT, "published=" + found + "\n");
+  } else if (process.argv[2] === "registry") {
+    // The workflow redirects this line to GITHUB_OUTPUT.
+    console.log("published=" + (await published(pkg, process.env, fetch)));
   } else {
-    throw new Error("Expected tag or registry (with GITHUB_OUTPUT).");
+    throw new Error("Expected tag or registry.");
   }
 }

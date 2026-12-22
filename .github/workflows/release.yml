@@ -45,7 +45,7 @@ jobs:
 
       - name: Check the published versions on npm
         id: registry
-        run: node scripts/release-guard.mjs registry
+        run: node scripts/release-guard.mjs registry >> "$GITHUB_OUTPUT"
 
       - name: Publish through npm trusted publishing
         if: steps.registry.outputs.published == 'false'
