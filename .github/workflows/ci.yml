@@ -41,6 +41,9 @@ jobs:
       - name: Build distributable files
         run: npm run build
 
+      - name: Exercise release rules with a simulated registry
+        run: node --test tests/release-guard.test.mjs
+
       - name: Dogfood the capability drift guard
         if: matrix.node == 24
         run: node dist/cli.js drift examples/ci-baseline.lock.json --codex-home .ctxwise/empty-home --project . --fail-on-drift

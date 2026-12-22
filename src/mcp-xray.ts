@@ -9,6 +9,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
+import { CTXWISE_VERSION } from "./version.js";
 import { closeStdioChild } from "./stdio-child.js";
 import {
   isMcpIdentifier,
@@ -705,7 +706,7 @@ async function observeStdioServer(
       params: {
         protocolVersion: MCP_PROTOCOL_VERSION,
         capabilities: {},
-        clientInfo: { name: "ctxwise-mcp-xray", version: "1.0.0" },
+        clientInfo: { name: "ctxwise-mcp-xray", version: CTXWISE_VERSION },
       },
     });
   });

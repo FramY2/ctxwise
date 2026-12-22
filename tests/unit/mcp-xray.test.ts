@@ -15,6 +15,7 @@ import {
   renderMcpXrayReport,
   type McpServerDeclaration,
 } from "../../src/mcp-xray.js";
+import { CTXWISE_VERSION } from "../../src/version.js";
 import { withTempDir } from "../support/temp.js";
 
 describe("MCP Schema X-Ray and Tree-Shaker", () => {
@@ -153,6 +154,7 @@ describe("MCP Schema X-Ray and Tree-Shaker", () => {
           'rl.on("line", (line) => {',
           "  const msg = JSON.parse(line);",
           "  if (msg.id === 1) {",
+          '    if (msg.method !== "initialize" || msg.params.clientInfo.name !== "ctxwise-mcp-xray" || msg.params.clientInfo.version !== process.argv[2]) process.exit(1);',
           '    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "fake", version: "0" } } }) + "\\n");',
           "  }",
           "  if (msg.id === 2) {",
@@ -173,7 +175,7 @@ describe("MCP Schema X-Ray and Tree-Shaker", () => {
         source: "project-mcp-json",
         transport: "stdio",
         command: process.execPath,
-        args: [fakeServer],
+        args: [fakeServer, CTXWISE_VERSION],
       });
 
       expect(metrics).toHaveLength(1);

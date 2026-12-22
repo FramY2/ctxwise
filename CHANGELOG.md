@@ -5,6 +5,11 @@ and semantic versioning.
 
 ## [Unreleased]
 
+### Fixed
+
+- MCP X-Ray reports the installed CtxWise version when it connects to a server.
+  It previously identified itself as 1.0.0.
+
 ## [2.1.0] - 2026-12-18
 
 ### Added
