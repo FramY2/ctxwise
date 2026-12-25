@@ -2,8 +2,13 @@
 
 ## Supported versions
 
+The audit, process selection and redaction changes described in the
+[2.2.0 changelog](CHANGELOG.md#220---2026-12-25) ship in 2.2.0.
+Use the latest 2.x release to get these changes.
+
 | Version | Supported |
 | ------- | --------- |
+| 2.2.0   | Yes       |
 | 1.0.x   | Yes       |
 | < 1.0.0 | No        |
 

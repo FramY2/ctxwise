@@ -27,6 +27,31 @@ describe("Community Stack Presets", () => {
     expect(names).toContain("mcp-server-dev");
   });
 
+  it("generates Tauri v2 guidance only when requested", async () => {
+    await withTempDir("ctxwise-tauri-", async (projectRoot) => {
+      const options = { projectRoot, presetName: "tauri-rust" };
+      const budgetOnly = await applyPresetToProject(options);
+      expect(budgetOnly.guidancePaths).toEqual([]);
+      expect(await readdir(projectRoot)).toEqual(["ctxwise.budget.yaml"]);
+      expect(parseYaml(await readFile(budgetOnly.budgetPath, "utf8"))).toEqual({
+        version: 1,
+        maxKnownTokens: 2800,
+        maxContributorTokens: 1000,
+        unknown: "warn",
+      });
+
+      await applyPresetToProject({ ...options, writeGuidance: true });
+      const guidance = await readFile(join(projectRoot, "AGENTS.md"), "utf8");
+      expect(guidance).toContain("Tauri v2 + Rust + TypeScript");
+      expect(guidance).toContain("invoke()");
+      expect(guidance).toContain("src-tauri/capabilities/");
+      expect(guidance).toContain("cargo clippy");
+      expect(await readFile(join(projectRoot, "CLAUDE.md"), "utf8")).toBe(
+        guidance,
+      );
+    });
+  });
+
   it("writes the Android Compose budget and both project guides", async () => {
     await withTempDir("ctxwise-android-", async (root) => {
       await applyPresetToProject({

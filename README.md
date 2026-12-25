@@ -110,6 +110,19 @@ Run `--help` on any command for the full list of flags.
 | Review reported usage            | `receipt usage.jsonl --model MODEL_ID`                    | Counters from an explicitly supplied Codex result                                             |
 | Query or run Codex               | `quota`, `run --receipt "task"`                           | Starts Codex. A real task can consume quota or incur charges                                  |
 
+### Tauri v2 starter files
+
+For a Rust and TypeScript desktop app, try the [Tauri preset](presets/tauri-rust.yaml)
+in a new directory. Using an existing directory can overwrite files.
+
+```sh
+npx @framy2/ctxwise@2.2.0 preset tauri-rust --with-guidance --project ./tauri-demo
+```
+
+The preset sets a budget of 2,800 known startup tokens and 1,000 per contributor.
+It writes matching `AGENTS.md` and `CLAUDE.md` guides for typed IPC, capabilities,
+state management and tests. Omit `--with-guidance` to write only `ctxwise.budget.yaml`.
+
 ### Safety and evidence
 
 - Start with read-only checks. `sync --dry-run` makes no changes. Actual

@@ -10,7 +10,7 @@ It includes no MCP server.
 
 1. From the repository root, run `npm ci` and `npm run build`.
 2. To install the built CLI on a development machine of your choice, run
-   `npm pack`, then `npm install --global ./framy2-ctxwise-2.1.1.tgz`.
+   `npm pack`, then `npm install --global ./framy2-ctxwise-2.2.0.tgz`.
    Check `ctxwise --version`. Skip this step if the matching CLI is on PATH.
 3. Add the checkout as a local marketplace using
    `codex plugin marketplace add .`. Inspect the result with

@@ -1,6 +1,6 @@
 {
   "name": "ctxwise",
-  "version": "2.1.1",
+  "version": "2.2.0",
   "description": "Inspect Codex instructions, detect regressions between Git revisions and compare saved MCP tool lists locally with the CtxWise CLI.",
   "author": {
     "name": "CtxWise contributors"

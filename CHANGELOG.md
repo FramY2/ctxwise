@@ -5,10 +5,30 @@ and semantic versioning.
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-25
+
 ### Added
 
 - `ctxwise preset tauri-rust --with-guidance` writes a context budget and starter
-  guides for Tauri v2 apps with Rust and TypeScript.
+  guides for Tauri v2 apps with Rust and TypeScript. Thanks to @jeremyjpj0916
+  for [#85](https://github.com/FramY2/ctxwise/pull/85).
+
+### Security
+
+- Check local executables before starting Codex and opt-in MCP probes. Bare
+  names use absolute search directories. Keep command arguments separate and
+  isolate environment keys when combining probe settings.
+- Check audit paths against their selected roots and skip redirected entries
+  during multi-agent inventory.
+- Limit repeated scanning in Shield and lockfile redaction. Avoid including
+  credential-bearing Git URLs in package warnings.
+
+### Changed
+
+- Live MCP probes without an explicit working directory now start in the
+  selected project directory. Check relative server paths when upgrading.
+- Updated the TypeScript compiler and development tools. Runtime dependencies
+  are unchanged.
 
 ## [2.1.1] - 2026-12-22
 

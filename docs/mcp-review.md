@@ -72,3 +72,8 @@ Keep a private copy of the original beforehand. Avoid committing backups or
 generated configurations. The optional `--probe-stdio` flag starts configured
 local commands and can inherit environment variables. Use it only with
 trusted configurations. No probing is needed to compare saved manifests.
+
+In 2.2.0 and later the selected project is the default working directory
+for a live probe. A relative server `cwd` is resolved from that project.
+If you normally run CtxWise from another folder, check that any relative
+script paths still point to the intended files.
