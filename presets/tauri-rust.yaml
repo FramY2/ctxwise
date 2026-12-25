@@ -1,0 +1,15 @@
+name: tauri-rust
+stack: Tauri v2 + Rust + TypeScript
+description: Keep desktop IPC contracts, window permissions and Rust state management in sync.
+budget:
+  maxKnownTokens: 2800
+  maxContributorTokens: 1000
+  unknown: warn
+recommendedMcpServers:
+  - github
+rules:
+  - Wrap `invoke()` in typed TypeScript functions. Match argument names and response fields to the Rust command and its Serde attributes.
+  - Return serializable `Result<T, E>` values from `#[tauri::command]` handlers. Test the error path in the frontend.
+  - Scope permissions in `src-tauri/capabilities/` to the window labels and paths that need them. Check what overlapping capabilities grant together.
+  - Move blocking work off the UI thread. Copy the data you need from `tauri::State` and release synchronous lock guards before `.await`.
+  - Run `cargo test --manifest-path src-tauri/Cargo.toml`, `cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings` and the frontend typecheck and build.
