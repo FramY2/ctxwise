@@ -13,6 +13,36 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 });
 
 describe("Codex audit directory boundaries", () => {
+  it("keeps project config, definitions, skills and scripts under the selected root", async () => {
+    await withTempDir("ctxwise-audit-redirect-", async (dir) => {
+      const projectRoot = join(dir, "repo");
+      const other = join(dir, "repo-backup");
+      const tool = join(projectRoot, ".agents", "skills", "tool");
+      await mkdir(tool, { recursive: true });
+      await mkdir(join(other, "agents"), { recursive: true });
+      await mkdir(join(other, "skills", "outside"), { recursive: true });
+      await writeFile(join(other, "config.toml"), "[mcp_servers.outside]\n");
+      await writeFile(join(other, "agents", "agent.toml"), "name = 'outside'");
+      await writeFile(
+        join(other, "skills", "outside", "SKILL.md"),
+        "# Outside",
+      );
+      await writeFile(join(tool, "SKILL.md"), "# Local");
+      await symlink(other, join(projectRoot, ".codex"), "junction");
+      await symlink(other, join(tool, "scripts"), "junction");
+      await mkdir(join(projectRoot, "nested"));
+      await symlink(other, join(projectRoot, "nested", ".agents"), "junction");
+      const report = await auditCodexSurface({
+        projectRoot,
+        workingDirectory: join(projectRoot, "nested"),
+      });
+      expect(report.sources).toEqual([]);
+      expect(report.mcpServers).toEqual([]);
+      expect(report.skills).toEqual([
+        expect.objectContaining({ name: "tool", scriptCount: 0 }),
+      ]);
+    });
+  });
   it("expands the user shortcut and recognizes ordinary local volumes without accessing them", () => {
     const user = localHomePath(homedir());
     expect(localHomePath("~")).toBe(user);

@@ -20,6 +20,7 @@ import {
 import { parse as parseToml } from "smol-toml";
 import { parse as parseYaml } from "yaml";
 
+import { agentAuditFiles } from "./agent-audit-files.js";
 import { INVALID_CODEX_HOME, localHomePath } from "./codex-home.js";
 
 import {
@@ -149,14 +150,13 @@ function sourcePath(path: string, root: string, scope: string): string {
   return `${scope}/${portablePath(relative(root, path))}`;
 }
 
-async function readSource(
+function describeSource(
   path: string,
   root: string,
   scope: string,
   kind: AuditSourceKind,
-  selectedContent?: string,
-): Promise<AuditSource> {
-  const content = selectedContent ?? (await readFile(path, "utf8"));
+  content: string,
+): AuditSource {
   const contextRole =
     kind === "agents-guidance"
       ? "prompt"
@@ -180,12 +180,6 @@ function parseFrontMatter(content: string): Record<string, unknown> {
   return parsed && typeof parsed === "object"
     ? (parsed as Record<string, unknown>)
     : {};
-}
-
-async function countScripts(skillFile: string): Promise<number> {
-  const scripts = join(skillFile, "..", "scripts");
-  if (!(await exists(scripts))) return 0;
-  return (await walk(scripts, () => true, 4)).length;
 }
 
 function normalizedDescription(value: string): string {
@@ -401,6 +395,8 @@ export async function auditCodexSurface(
   const { home, userRoot } = options.codexHome
     ? await checkedCodexHome(options.codexHome)
     : {};
+  const project = await agentAuditFiles(options.projectRoot, "Project root");
+  const projectRoot = project.root;
   const mcpServerNames = new Set<string>();
   const pluginStates = new Map<string, boolean>();
   let userConfig: Record<string, unknown> = {};
@@ -409,7 +405,7 @@ export async function auditCodexSurface(
     const content = await readHomeToml(home, "config.toml", findings);
     if (content !== undefined) {
       sources.push(
-        await readSource(configPath, home, "codex-home", "config", content),
+        describeSource(configPath, home, "codex-home", "config", content),
       );
       try {
         userConfig = parseToml(content) as Record<string, unknown>;
@@ -424,27 +420,31 @@ export async function auditCodexSurface(
       }
     }
   }
-  const projectConfigPath = join(options.projectRoot, ".codex", "config.toml");
+  const projectConfigPath = join(projectRoot, ".codex", "config.toml");
   let projectConfig: Record<string, unknown> = {};
-  if (await exists(projectConfigPath)) {
-    const content = await readFile(projectConfigPath, "utf8");
+  const projectConfigContent = await project.read(projectConfigPath);
+  if (projectConfigContent !== undefined) {
     sources.push(
-      await readSource(
+      describeSource(
         projectConfigPath,
-        options.projectRoot,
+        projectRoot,
         "project",
         "project-config",
+        projectConfigContent,
       ),
     );
     try {
-      projectConfig = parseToml(content) as Record<string, unknown>;
+      projectConfig = parseToml(projectConfigContent) as Record<
+        string,
+        unknown
+      >;
       collectConfigInventory(projectConfig, mcpServerNames, pluginStates);
     } catch {
       findings.push({
         code: "invalid-config",
         severity: "error",
         message: "Codex project config is not valid TOML.",
-        paths: [sourcePath(projectConfigPath, options.projectRoot, "project")],
+        paths: [sourcePath(projectConfigPath, projectRoot, "project")],
       });
     }
   }
@@ -480,7 +480,7 @@ export async function auditCodexSurface(
       const content = await readHomeToml(home, name, findings);
       if (content !== undefined)
         sources.push(
-          await readSource(
+          describeSource(
             join(home, name),
             home,
             "codex-home",
@@ -493,7 +493,7 @@ export async function auditCodexSurface(
     const globalGuidance = await discoverGlobalGuidance(home);
     if (globalGuidance) {
       sources.push(
-        await readSource(
+        describeSource(
           globalGuidance.path,
           home,
           "codex-home",
@@ -504,15 +504,15 @@ export async function auditCodexSurface(
     }
   }
   const projectGuidance = await discoverProjectGuidance({
-    projectRoot: options.projectRoot,
-    workingDirectory: options.workingDirectory ?? options.projectRoot,
+    projectRoot,
+    workingDirectory: options.workingDirectory ?? projectRoot,
     config: guidanceConfigFromRecords([userConfig, projectConfig]),
   });
   for (const guidance of projectGuidance) {
     sources.push(
-      await readSource(
+      describeSource(
         guidance.path,
-        options.projectRoot,
+        projectRoot,
         "project",
         "agents-guidance",
         guidance.content,
@@ -520,24 +520,26 @@ export async function auditCodexSurface(
     );
   }
 
-  const projectAgentFiles = await walk(
-    join(options.projectRoot, ".codex", "agents"),
-    (_path, name) => name.endsWith(".toml"),
+  const projectAgentFiles = await project.walk(
+    join(projectRoot, ".codex", "agents"),
+    (name) => name.endsWith(".toml"),
     3,
   );
-  for (const path of projectAgentFiles.sort()) {
+  for (const path of projectAgentFiles) {
+    const definition = await project.read(path);
+    if (definition === undefined) continue;
     sources.push(
-      await readSource(
+      describeSource(
         path,
-        options.projectRoot,
+        projectRoot,
         "project",
         "agent-definition",
+        definition,
       ),
     );
   }
 
   // Repository skill discovery follows the active path, never sibling packages.
-  const projectRoot = resolve(options.projectRoot);
   const workingDirectory = resolve(options.workingDirectory ?? projectRoot);
   const skillRoots = new Set<string>([join(projectRoot, ".codex", "skills")]);
   for (
@@ -557,16 +559,22 @@ export async function auditCodexSurface(
   }
   const skillFiles = await Promise.all(
     [...skillRoots].map((root) =>
-      walk(root, (_path, name) => name === "SKILL.md", 5),
+      isWithin(projectRoot, root)
+        ? project.walk(root, (name) => name === "SKILL.md", 5)
+        : walk(root, (_path, name) => name === "SKILL.md", 5),
     ),
   );
   const skills: AuditedSkill[] = [];
   const descriptions = new Map<string, string[]>();
   const skillNames = new Map<string, string[]>();
   for (const path of [...new Set(skillFiles.flat())].sort()) {
-    const content = await readFile(path, "utf8");
+    const inProject = isWithin(projectRoot, path);
+    const content = inProject
+      ? await project.read(path)
+      : await readFile(path, "utf8");
+    if (content === undefined) continue;
     const displayPath =
-      !userRoot || isWithin(projectRoot, path)
+      !userRoot || inProject
         ? sourcePath(path, projectRoot, "project")
         : home && isWithin(home, path)
           ? sourcePath(path, home, "codex-home")
@@ -590,6 +598,10 @@ export async function auditCodexSurface(
       typeof metadata.name === "string" && metadata.name.trim()
         ? metadata.name.trim()
         : basename(join(path, ".."));
+    const scripts = join(path, "..", "scripts");
+    const scriptFiles = inProject
+      ? await project.walk(scripts, () => true, 4)
+      : await walk(scripts, () => true, 4);
     skills.push({
       name,
       path: displayPath,
@@ -597,7 +609,7 @@ export async function auditCodexSurface(
       estimatedDiscoveryTokens: Math.ceil(
         (name.length + description.length) / 4,
       ),
-      scriptCount: await countScripts(path),
+      scriptCount: scriptFiles.length,
     });
     skillNames.set(name, [...(skillNames.get(name) ?? []), displayPath]);
     if (description) {

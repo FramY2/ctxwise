@@ -5,17 +5,14 @@ import {
   lstat,
   mkdir,
   open,
-  readdir,
-  readFile,
   rename,
-  stat,
   unlink,
   writeFile,
 } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 
 import { auditCodexSurface, type AuditReport } from "./audit.js";
-import { expandHomePath } from "./mcp-xray.js";
+import { agentAuditFiles } from "./agent-audit-files.js";
 import {
   denyEntriesProtectClaudeSettings,
   extractPermissionsDenyList,
@@ -97,37 +94,6 @@ export interface SyncAgentResult {
   /** Existing destinations that require an explicit source before writing. */
   conflicts: string[];
   dryRun: boolean;
-}
-
-async function exists(path: string): Promise<boolean> {
-  try {
-    await stat(path);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function walkFiles(
-  root: string,
-  predicate: (path: string, name: string) => boolean,
-  depth = 4,
-): Promise<string[]> {
-  if (depth < 0 || !(await exists(root))) return [];
-  const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
-  const results: string[] = [];
-  for (const entry of entries) {
-    if ([".git", "node_modules", "dist", "coverage"].includes(entry.name)) {
-      continue;
-    }
-    const full = join(root, entry.name);
-    if (entry.isFile() && predicate(full, entry.name)) {
-      results.push(full);
-    } else if (entry.isDirectory()) {
-      results.push(...(await walkFiles(full, predicate, depth - 1)));
-    }
-  }
-  return results.sort();
 }
 
 export function compressMarkdownGuidance(content: string): CompressionResult {
@@ -242,7 +208,8 @@ export async function auditMultiAgentSurface(options: {
   /** Reuse the audit already performed for a budget over the same scope. */
   codexAudit?: AuditReport;
 }): Promise<MultiAgentReport> {
-  const root = resolve(options.projectRoot);
+  const project = await agentAuditFiles(options.projectRoot, "Project root");
+  const root = project.root;
   const claudeSources: AgentSurfaceFile[] = [];
   const codexSources: AgentSurfaceFile[] = [];
   const cursorSources: AgentSurfaceFile[] = [];
@@ -267,11 +234,11 @@ export async function auditMultiAgentSurface(options: {
     kind: AgentSurfaceFile["kind"],
     fullPath: string,
     displayPrefix = "project",
-    baseDir = root,
+    files = project,
+    baseDir = files.root,
   ) => {
-    if (!(await exists(fullPath))) return;
-    const raw = await readFile(fullPath, "utf8").catch(() => "");
-    if (!raw.trim()) return;
+    const raw = await files.read(fullPath);
+    if (!raw?.trim()) return;
     const rel = relative(baseDir, fullPath).replaceAll("\\", "/");
     const estimatedTokens = Math.ceil(raw.length / 4);
     if (kind === "guidance" || kind === "rule" || kind === "memory") {
@@ -293,6 +260,7 @@ export async function auditMultiAgentSurface(options: {
         : [];
     }
     bucket.push(entry);
+    return entry;
   };
 
   const combinedDenyEntries: string[] = [];
@@ -300,10 +268,10 @@ export async function auditMultiAgentSurface(options: {
   const inspectClaudeSettingsFile = async (
     fullPath: string,
     displayPath: string,
+    files = project,
   ) => {
-    if (!(await exists(fullPath))) return;
-    const raw = await readFile(fullPath, "utf8").catch(() => "");
-    if (!raw.trim()) return;
+    const raw = await files.read(fullPath);
+    if (!raw?.trim()) return;
     claudeHygiene.settingsFiles.push(displayPath);
     try {
       const parsed = JSON.parse(raw) as Record<string, unknown>;
@@ -356,9 +324,9 @@ export async function auditMultiAgentSurface(options: {
     "project/.claude/settings.local.json",
   );
 
-  const claudeCommands = await walkFiles(
+  const claudeCommands = await project.walk(
     join(root, ".claude", "commands"),
-    (_p, name) => name.endsWith(".md"),
+    (name) => name.endsWith(".md"),
     3,
   );
   for (const file of claudeCommands) {
@@ -366,18 +334,18 @@ export async function auditMultiAgentSurface(options: {
   }
 
   // Claude Code modular rules (.claude/rules/**/*.md) load alongside CLAUDE.md
-  const claudeRules = await walkFiles(
+  const claudeRules = await project.walk(
     join(root, ".claude", "rules"),
-    (_p, name) => name.toLowerCase().endsWith(".md"),
+    (name) => name.toLowerCase().endsWith(".md"),
     4,
   );
   for (const file of claudeRules) {
     await addFile(claudeSources, "claude", "rule", file);
   }
 
-  const claudeSkills = await walkFiles(
+  const claudeSkills = await project.walk(
     join(root, ".claude", "skills"),
-    (_p, name) => name === "SKILL.md",
+    (name) => name === "SKILL.md",
     4,
   );
   for (const file of claudeSkills) {
@@ -385,22 +353,23 @@ export async function auditMultiAgentSurface(options: {
   }
 
   if (options.claudeHome) {
-    const cHome = expandHomePath(options.claudeHome);
+    const home = await agentAuditFiles(options.claudeHome, "Claude home");
+    const cHome = home.root;
     const directClaudeMd = join(cHome, "CLAUDE.md");
     const nestedClaudeMd = join(cHome, ".claude", "CLAUDE.md");
-    if (await exists(directClaudeMd)) {
+    if (await home.hasFile(directClaudeMd)) {
       await addFile(
         claudeSources,
         "claude",
         "guidance",
         directClaudeMd,
         "claude-home",
-        cHome,
+        home,
       );
     } else if (
       basename(cHome) !== ".claude" &&
       resolve(cHome) !== root &&
-      (await exists(nestedClaudeMd))
+      (await home.hasFile(nestedClaudeMd))
     ) {
       await addFile(
         claudeSources,
@@ -408,6 +377,7 @@ export async function auditMultiAgentSurface(options: {
         "guidance",
         nestedClaudeMd,
         "claude-home",
+        home,
         join(cHome, ".claude"),
       );
     }
@@ -417,27 +387,35 @@ export async function auditMultiAgentSurface(options: {
     const directLocalSettings = join(cHome, "settings.local.json");
     const nestedSettings = join(cHome, ".claude", "settings.json");
     const nestedLocalSettings = join(cHome, ".claude", "settings.local.json");
-    if ((await exists(directSettings)) || (await exists(directLocalSettings))) {
+    if (
+      (await home.hasFile(directSettings)) ||
+      (await home.hasFile(directLocalSettings))
+    ) {
       await inspectClaudeSettingsFile(
         directSettings,
         "claude-home/settings.json",
+        home,
       );
       await inspectClaudeSettingsFile(
         directLocalSettings,
         "claude-home/settings.local.json",
+        home,
       );
     } else if (
       basename(cHome) !== ".claude" &&
       resolve(cHome) !== root &&
-      ((await exists(nestedSettings)) || (await exists(nestedLocalSettings)))
+      ((await home.hasFile(nestedSettings)) ||
+        (await home.hasFile(nestedLocalSettings)))
     ) {
       await inspectClaudeSettingsFile(
         nestedSettings,
         "claude-home/.claude/settings.json",
+        home,
       );
       await inspectClaudeSettingsFile(
         nestedLocalSettings,
         "claude-home/.claude/settings.local.json",
+        home,
       );
     }
 
@@ -465,10 +443,7 @@ export async function auditMultiAgentSurface(options: {
 
     const seenMemoryPaths = new Set<string>();
     for (const projectsRoot of projectsRootCandidates) {
-      if (!(await exists(projectsRoot))) continue;
-      const entries = await readdir(projectsRoot, {
-        withFileTypes: true,
-      }).catch(() => []);
+      const entries = await home.list(projectsRoot);
       const dirEntries = entries.filter((e) => e.isDirectory());
 
       const exactMatches = dirEntries.filter((e) =>
@@ -498,25 +473,25 @@ export async function auditMultiAgentSurface(options: {
 
       for (const entry of matchedDirs) {
         const memoryDir = join(projectsRoot, entry.name, "memory");
-        const memoryFiles = await walkFiles(
+        const memoryFiles = await home.walk(
           memoryDir,
-          (_p, name) => name.endsWith(".md"),
+          (name) => name.endsWith(".md"),
           2,
         );
         const homeBase = dirname(projectsRoot);
         for (const memFile of memoryFiles) {
           if (seenMemoryPaths.has(memFile)) continue;
           seenMemoryPaths.add(memFile);
-          await addFile(
+          const added = await addFile(
             claudeSources,
             "claude",
             "memory",
             memFile,
             "claude-home",
+            home,
             homeBase,
           );
-          const relMem = `claude-home/${relative(homeBase, memFile).replaceAll("\\", "/")}`;
-          claudeHygiene.autoMemoryFiles.push(relMem);
+          if (added) claudeHygiene.autoMemoryFiles.push(added.path);
         }
       }
     }
@@ -531,9 +506,7 @@ export async function auditMultiAgentSurface(options: {
       ...(options.workingDirectory
         ? { workingDirectory: options.workingDirectory }
         : {}),
-      ...(options.codexHome
-        ? { codexHome: expandHomePath(options.codexHome) }
-        : {}),
+      ...(options.codexHome ? { codexHome: options.codexHome } : {}),
     }));
   for (const source of codexAudit.sources) {
     if (source.estimatedTokens === null) continue;
@@ -557,9 +530,9 @@ export async function auditMultiAgentSurface(options: {
 
   // 3. Cursor surface
   await addFile(cursorSources, "cursor", "rule", join(root, ".cursorrules"));
-  const cursorMdcFiles = await walkFiles(
+  const cursorMdcFiles = await project.walk(
     join(root, ".cursor", "rules"),
-    (_p, name) => name.endsWith(".mdc") || name.endsWith(".md"),
+    (name) => name.endsWith(".mdc") || name.endsWith(".md"),
     3,
   );
   for (const file of cursorMdcFiles) {
@@ -596,19 +569,19 @@ export async function auditMultiAgentSurface(options: {
   // Check parity between project CLAUDE.md and AGENTS.md
   const claudeMdPath = join(root, "CLAUDE.md");
   const agentsMdPath = join(root, "AGENTS.md");
-  const hasClaudeMd = await exists(claudeMdPath);
-  const hasAgentsMd = await exists(agentsMdPath);
+  const claudeMd = await project.read(claudeMdPath);
+  const agentsMd = await project.read(agentsMdPath);
 
   let parityStatus: MultiAgentReport["parityStatus"] = "missing";
-  if (hasClaudeMd && hasAgentsMd) {
+  if (claudeMd !== undefined && agentsMd !== undefined) {
     const cHash = createHash("sha256")
-      .update(normalizeForParity(await readFile(claudeMdPath, "utf8")))
+      .update(normalizeForParity(claudeMd))
       .digest("hex");
     const aHash = createHash("sha256")
-      .update(normalizeForParity(await readFile(agentsMdPath, "utf8")))
+      .update(normalizeForParity(agentsMd))
       .digest("hex");
     parityStatus = cHash === aHash ? "synced" : "diverged";
-  } else if (hasClaudeMd || hasAgentsMd) {
+  } else if (claudeMd !== undefined || agentsMd !== undefined) {
     parityStatus = "single-agent";
   }
 
@@ -649,8 +622,8 @@ export async function auditMultiAgentSurface(options: {
       "CLAUDE.md and AGENTS.md have diverged. Preview `ctxwise sync --dry-run`, then choose `--from agents` or `--from claude`.",
     );
   } else if (parityStatus === "single-agent") {
-    const present = hasClaudeMd ? "CLAUDE.md" : "AGENTS.md";
-    const missing = hasClaudeMd ? "AGENTS.md" : "CLAUDE.md";
+    const present = claudeMd !== undefined ? "CLAUDE.md" : "AGENTS.md";
+    const missing = claudeMd !== undefined ? "AGENTS.md" : "CLAUDE.md";
     recommendations.push(
       `Only ${present} is present. Run \`ctxwise sync\` to generate ${missing} so both Claude Code and OpenAI Codex share identical project rules.`,
     );
