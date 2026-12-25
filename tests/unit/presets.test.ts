@@ -23,6 +23,7 @@ describe("Community Stack Presets", () => {
     expect(names).toContain("nextjs-typescript");
     expect(names).toContain("python-fastapi");
     expect(names).toContain("rust-cargo");
+    expect(names).toContain("tauri-rust");
     expect(names).toContain("mcp-server-dev");
   });
 
