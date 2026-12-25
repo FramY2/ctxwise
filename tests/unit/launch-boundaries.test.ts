@@ -140,16 +140,21 @@ describe("executable selection", () => {
   });
 
   it.runIf(process.platform !== "win32")(
-    "keeps the original launcher name for a local executable symlink",
+    "keeps an installed symlink name without needing to list its directory",
     async () => {
       await withTempDir("ctxwise-bin-link-", async (root) => {
         const binary = join(root, "runtime");
         const launcher = join(root, "launcher");
         await writeFile(binary, "fixture", { mode: 0o700 });
         await symlink(binary, launcher);
-        await expect(
-          localExecutable("launcher", root, { PATH: root }),
-        ).resolves.toBe(join(await realpath(root), "launcher"));
+        await chmod(root, 0o100);
+        try {
+          await expect(
+            localExecutable("launcher", root, { PATH: root }),
+          ).resolves.toBe(join(await realpath(root), "launcher"));
+        } finally {
+          await chmod(root, 0o700);
+        }
       });
     },
   );

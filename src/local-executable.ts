@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { access, lstat, readdir, realpath, stat } from "node:fs/promises";
+import { access, lstat, realpath, stat } from "node:fs/promises";
 import {
   basename,
   delimiter,
@@ -68,13 +68,13 @@ async function selectProgram(path: string): Promise<string | undefined> {
     // python symlink). Only accept a matching link in its real directory.
     const parent = await realpath(dirname(selected));
     if (!localAbsolute(parent)) return;
-    const entries = await readdir(parent, { withFileTypes: true });
-    const link = entries.find(
-      (entry) => entry.isSymbolicLink() && entry.name === basename(selected),
-    );
-    if (!link) return;
-    const launcher = join(parent, link.name);
-    if ((await realpath(launcher)) === target) return launcher;
+    const launcher = join(parent, basename(selected));
+    if (dirname(launcher) !== parent) return;
+    if (
+      (await lstat(launcher)).isSymbolicLink() &&
+      (await realpath(launcher)) === target
+    )
+      return launcher;
   } catch {
     // Continue PATH search on missing or inaccessible candidates.
     return;
