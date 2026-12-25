@@ -5,6 +5,11 @@ and semantic versioning.
 
 ## [Unreleased]
 
+### Added
+
+- `ctxwise preset tauri-rust --with-guidance` writes a context budget and starter
+  guides for Tauri v2 apps with Rust and TypeScript.
+
 ## [2.1.1] - 2026-12-22
 
 ### Fixed

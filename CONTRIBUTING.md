@@ -32,7 +32,8 @@ The easiest way to make your first contribution to CtxWise is adding a curated s
      - "Validate form actions and server load inputs on the server boundary."
      - "Run `npm run check` and `npm test` before completing a task."
    ```
-3. Run `npm test` — `tests/unit/presets.test.ts` automatically validates every `.yaml` file in `presets/`!
+3. Update the budget template count in the [README](README.md) and run `npm test`.
+   The preset tests check the count and validate every `.yaml` file in `presets/`.
 4. Open a pull request referencing an [open preset issue](https://github.com/FramY2/ctxwise/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
 
 ## Before opening a larger change
