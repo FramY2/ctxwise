@@ -297,6 +297,39 @@ describe("buildCapabilityLock", () => {
 });
 
 describe("sanitizeJsonConfigForHash", () => {
+  it("redacts inline URL credentials without changing surrounding text or public URLs", () => {
+    const result = sanitizeJsonConfigForHash(
+      JSON.stringify({
+        args: [
+          "--db=mongodb+srv://user:abc:def@host/db redis://:123456@host",
+          "1-postgres://name:123456@db/path",
+          "https://host:123456/path",
+          "https://host/path:123456@public",
+        ],
+      }),
+    );
+    expect(result.redacted).toBe(true);
+    expect(JSON.parse(result.content).args).toEqual([
+      "--db=<redacted> <redacted>",
+      "1-<redacted>",
+      "https://host:123456/path",
+      "https://host/path:123456@public",
+    ]);
+  });
+
+  it("keeps long plain arguments intact and redacts URLs in malformed config", () => {
+    const label = "A".repeat(4096);
+    const plain = sanitizeJsonConfigForHash(JSON.stringify({ args: [label] }));
+    expect(plain.redacted).toBe(false);
+    expect(JSON.parse(plain.content).args).toEqual([label]);
+    const broken = sanitizeJsonConfigForHash(
+      '{ "url": "db://name:abcdef@host", "broken": ',
+    );
+    expect(broken.redacted).toBe(true);
+    expect(broken.content).toContain('"<redacted>"');
+    expect(broken.content).not.toContain("abcdef");
+  });
+
   it("redacts secrets/tokens/headers to <redacted> while preserving hooks, disableAllHooks, permissions, and server definitions", () => {
     const raw = JSON.stringify({
       disableAllHooks: false,

@@ -442,6 +442,22 @@ describe("Context Shield MCP config coverage and unpinned-mcp-exec", () => {
     }
   });
 
+  it("keeps the repository name before the first fragment and parses Python extras separately", () => {
+    expect(
+      findUnpinnedMcpExec("npx", ["github:org/repo#main#docs"]),
+    ).toMatchObject([{ packageName: "github:org/repo" }]);
+    expect(findUnpinnedMcpExec("uvx", ["pkg[cli,http]   @  2.0.1"])).toEqual(
+      [],
+    );
+    expect(findUnpinnedMcpExec("uvx", ["pkg[cli]   @  latest"])).toMatchObject([
+      { packageName: "pkg" },
+    ]);
+    expect(findUnpinnedMcpExec("uvx", ["pkg[cli]  ==  2.0.1"])).toEqual([]);
+    expect(findUnpinnedMcpExec("uvx", ["pkg[unfinished"])).toMatchObject([
+      { packageName: "pkg" },
+    ]);
+  });
+
   it("does not flag pinned specs, local paths, or node/python running local scripts", () => {
     const safe: Array<[string, string[]]> = [
       ["npx", ["-y", "@scope/pkg@1.2.3"]],
@@ -559,6 +575,90 @@ describe("Context Shield MCP config coverage and unpinned-mcp-exec", () => {
     // Non-MCP JSON files and Claude settings.json are not treated as MCP configs
     expect(scanContentWithShield(mcpJson, "package.json")).toEqual([]);
     expect(scanContentWithShield(mcpJson, ".vscode/settings.json")).toEqual([]);
+  });
+
+  it("keeps Git credentials and other arguments out of text, JSON and SARIF", () => {
+    const config = JSON.stringify({
+      mcpServers: {
+        npm: {
+          command: "npx",
+          args: [
+            "git+https://sample-user:synthetic-value@host.invalid/team/repo#main",
+            "--flag",
+            "private-argument",
+          ],
+        },
+        python: {
+          command: "uvx",
+          args: [
+            "git+https://sample-user:synthetic-value@host.invalid/team/repo@main",
+          ],
+        },
+      },
+    });
+    const findings = scanContentWithShield(config, ".mcp.json");
+    const unpinned = findings.filter((f) => f.id === "unpinned-mcp-exec");
+    expect(unpinned).toHaveLength(2);
+    for (const finding of unpinned) {
+      expect(finding.message).toMatch(/commit/i);
+      expect(finding.message).not.toContain("1.2.3");
+    }
+    const report = {
+      status: "vulnerable" as const,
+      scannedFiles: 1,
+      findings,
+      summary: {
+        critical: 0,
+        high: 1,
+        medium: 2,
+        low: 0,
+        total: findings.length,
+      },
+    };
+    for (const output of [
+      renderShieldReport(report),
+      JSON.stringify(report),
+      JSON.stringify(buildShieldSarif(report)),
+    ]) {
+      expect(output).not.toMatch(
+        /sample-user|synthetic-value|host\.invalid|private-argument/,
+      );
+    }
+  });
+
+  it("shows package pin suggestions without echoing other arguments or raw version fields", () => {
+    const config = JSON.stringify({
+      mcpServers: {
+        registry: {
+          command: "npx",
+          args: ["@scope/service@private-tag", "--auth", "private-argument"],
+        },
+      },
+    });
+    const findings = scanContentWithShield(config, ".mcp.json");
+    expect(findings[0]?.message).toContain("@scope/service@1.2.3");
+    expect(JSON.stringify(findings)).not.toMatch(
+      /private-argument|private-tag/,
+    );
+  });
+
+  it("recognizes complete nonempty angle placeholders in MCP headers", () => {
+    const scan = (credential: string) =>
+      scanContentWithShield(
+        JSON.stringify({
+          servers: {
+            local: { headers: { Authorization: `Bearer ${credential}` } },
+          },
+        }),
+        ".vscode/mcp.json",
+      );
+    expect(scan("insert-<token-value>-here")).toEqual([]);
+    expect(scan("insert-<>-<token-value>")).toEqual([]);
+    for (const value of ["literal-<>-93451720", "literal-<<-93451720"]) {
+      const findings = scan(value);
+      expect(findings.map((f) => f.id)).toEqual(["mcp-inline-auth-header"]);
+      expect(findings[0]?.snippet).not.toContain(value);
+    }
   });
 
   it("flags hardcoded MCP Authorization headers but not env/input references", () => {
