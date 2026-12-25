@@ -178,6 +178,18 @@ describe("built-in preset files stay consistent", () => {
     expect((await loadPresetFiles()).length).toBeGreaterThan(0);
   });
 
+  it("keeps the README budget template count in sync with the CLI", async () => {
+    const readme = await readFile(
+      new URL("../../README.md", import.meta.url),
+      "utf8",
+    );
+    const count = readme.match(/\[(\d+) budget templates\]\(presets\)/)?.[1];
+    const presets = await listBuiltInPresets();
+    expect(count, "Update the preset count in README.md").toBe(
+      String(presets.length),
+    );
+  });
+
   it("names every file after its preset name", async () => {
     for (const { file, preset } of await loadPresetFiles()) {
       expect(`${preset.name}.yaml`, `${file}: name is "${preset.name}"`).toBe(
