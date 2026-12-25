@@ -54,6 +54,16 @@ lockfile before publishing it.
 
 CtxWise launches Codex with `shell: false` and passes arguments as an array. The
 quota client has a bounded timeout and performs read-only account RPC calls.
+Use a single executable name or a path to a local program. If a name used to
+resolve through an empty or relative PATH entry, specify the executable path
+explicitly. On Windows, use a local drive path for custom executables.
+
+Before using `--probe-stdio`, review the command, arguments, working directory
+and environment of each server. Probes inherit the parent environment unless
+the library caller supplies a base environment. The configured server can read
+these values and run code with your permissions. CtxWise checks file selection
+but cannot guarantee that a program is trustworthy. For an unfamiliar project,
+use saved schemas or leave probing off.
 
 ## Local-operator trust boundary
 
@@ -63,12 +73,13 @@ the person already running CtxWise on that machine. Do not pass remotely supplie
 values into these library options without adding an application-specific trust
 boundary.
 
-- Child processes use `spawn(command, args, { shell: false })`; prompts,
-  profiles, and model names remain separate arguments rather than shell text.
+- Prompts, profiles, and model names remain separate arguments to the child
+  process.
 - Profile identifiers and generated filenames use strict allowlists before any
   write under the selected Codex home.
-- Audit and lock traversal is bounded, skips dependency/build directories, and
-  does not follow directory symlinks.
+- For multi-agent inventory, specify the actual directory for each audit root.
+  Linked roots are rejected. Linked entries are skipped when walking guidance,
+  rules, settings and memory directories.
 - Prompt-role aggregation uses a `Map` before producing the report object, so
   names such as `__proto__` are treated as data.
 

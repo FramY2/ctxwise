@@ -11,6 +11,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
 import { CTXWISE_VERSION } from "./version.js";
 import { closeStdioChild } from "./stdio-child.js";
+import { localExecutable } from "./local-executable.js";
 import {
   isMcpIdentifier,
   publicMcpName,
@@ -494,7 +495,7 @@ function measurePages(pages: McpManifestPage[]): McpToolSchemaMetric[] {
 export interface ProbeStdioOptions {
   /** Hard deadline for the whole handshake (default 2500 ms). */
   timeoutMs?: number;
-  /** Base directory for a relative `cwd` (default `process.cwd()`). */
+  /** Default probe directory and base for a relative `cwd` (default `process.cwd()`). */
   repoRoot?: string;
   /** Base environment the declaration's `env` is merged over (default `process.env`). */
   baseEnv?: Record<string, string | undefined>;
@@ -534,6 +535,33 @@ interface ObservedTools {
   tools: McpToolSchemaMetric[];
 }
 
+// Environment names are case insensitive on Windows. Do not write untrusted
+// keys to ordinary objects or leave competing Path/PATH entries for Node.
+function probeEnvironment(
+  overrides: McpServerDeclaration["env"],
+  options: ProbeStdioOptions,
+): Record<string, string> | undefined {
+  const win = (options.platform ?? process.platform) === "win32";
+  const values = new Map<string, [string, string]>();
+  for (const source of [options.baseEnv ?? process.env, overrides ?? {}]) {
+    for (const [key, value] of Object.entries(source)) {
+      if (value === undefined) continue;
+      if (
+        !key ||
+        /[=\0]/.test(key) ||
+        typeof value !== "string" ||
+        value.includes("\0")
+      )
+        return;
+      if (key === "prototype" || Object.hasOwn(Object.prototype, key)) continue;
+      values.set(win ? key.toUpperCase() : key, [key, value]);
+    }
+  }
+  const env = Object.fromEntries(values.values());
+  Object.setPrototypeOf(env, null);
+  return env;
+}
+
 async function observeStdioServer(
   declaration: McpServerDeclaration,
   timeoutOrOptions: number | ProbeStdioOptions,
@@ -549,32 +577,29 @@ async function observeStdioServer(
   if (!command) return { status: "failed", tools: [] };
   const args = declaration.args ?? [];
 
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(options.baseEnv ?? process.env)) {
-    if (typeof value === "string") env[key] = value;
-  }
-  Object.assign(env, declaration.env ?? {});
+  const env = probeEnvironment(declaration.env, options);
+  if (!env) return { status: "failed", tools: [] };
   const repoRoot = resolve(options.repoRoot ?? process.cwd());
-  const cwd = declaration.cwd ? resolve(repoRoot, declaration.cwd) : undefined;
+  const cwd = declaration.cwd ? resolve(repoRoot, declaration.cwd) : repoRoot;
 
   let invocation: SpawnInvocation;
+  let executable: string;
   try {
     invocation = await (options.resolveCommand ?? resolveSpawnInvocation)(
       command,
       args,
       {
         env,
-        cwd: cwd ?? repoRoot,
+        cwd,
         ...(options.platform ? { platform: options.platform } : {}),
       },
     );
+    if (invocation.source === "unresolved")
+      return { status: "failed", tools: [] };
+    executable = await localExecutable(invocation.command, cwd, env);
   } catch {
     return { status: "failed", tools: [] };
   }
-  // Never fall back to a shell: an unresolvable Windows command fails closed.
-  if (invocation.source === "unresolved")
-    return { status: "failed", tools: [] };
-
   const spawnImpl =
     options.spawnImpl ??
     ((cmd: string, cmdArgs: string[], spawnOptions: SpawnOptions) =>
@@ -599,12 +624,12 @@ async function observeStdioServer(
     timer = setTimeout(() => finish("timeout"), timeoutMs);
 
     try {
-      child = spawnImpl(invocation.command, invocation.args, {
+      child = spawnImpl(executable, invocation.args, {
         shell: false,
         windowsHide: true,
         stdio: ["pipe", "pipe", "ignore"],
         env,
-        ...(cwd ? { cwd } : {}),
+        cwd,
       });
     } catch {
       finish("failed");

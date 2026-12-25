@@ -90,8 +90,12 @@ const inlineSecretPatterns: ReadonlyArray<RegExp> = [
   /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,
   /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
   /-----BEGIN (?:RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----[\s\S]*?(?:-----END (?:RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----|$)/g,
-  /[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s"'/@]*:[^\s"'/@]{6,}@[^\s"']+/g,
 ];
+
+// Start once per run of scheme characters. Preserve any leading non-letters
+// and split userinfo at the first colon (passwords can contain more colons).
+const inlineCredentialUrl =
+  /((?:^|[^A-Za-z0-9+.-])[0-9+.-]*)[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s"'/@:]*:[^\s"'/@]{6,}@[^\s"']+/g;
 
 type ContentSanitizer = (raw: string) => {
   content: string;
@@ -140,7 +144,8 @@ function redactInlineStringSecrets(value: string): {
       updated = updated.replace(pattern, "<redacted>");
     }
   }
-  return { value: updated, redacted };
+  const sanitized = updated.replace(inlineCredentialUrl, "$1<redacted>");
+  return { value: sanitized, redacted: redacted || sanitized !== updated };
 }
 
 function parseJsonOrJsonc(raw: string): unknown {

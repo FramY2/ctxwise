@@ -1,6 +1,11 @@
 import { access, readFile, stat } from "node:fs/promises";
-import { delimiter, join, win32 } from "node:path";
+import { join, win32 } from "node:path";
 import process from "node:process";
+import {
+  localWindowsPath,
+  validSelector,
+  windowsSearchDirs,
+} from "./local-executable.js";
 
 export interface CodexInvocation {
   command: string;
@@ -28,11 +33,12 @@ function npmLauncherCandidates(
   env: Record<string, string | undefined>,
 ): string[] {
   const roots = new Set<string>();
-  if (env.APPDATA) roots.add(join(env.APPDATA, "npm"));
-  if (env.npm_config_prefix) roots.add(env.npm_config_prefix);
-  for (const entry of (env.PATH ?? "").split(delimiter)) {
-    if (entry.trim()) roots.add(entry.trim());
-  }
+  if (env.APPDATA && localWindowsPath(env.APPDATA))
+    roots.add(join(env.APPDATA, "npm"));
+  if (env.npm_config_prefix && localWindowsPath(env.npm_config_prefix))
+    roots.add(env.npm_config_prefix);
+  for (const entry of windowsSearchDirs(lookupEnv(env, "PATH") ?? ""))
+    roots.add(entry);
   return [...roots].map((root) =>
     join(root, "node_modules", "@openai", "codex", "bin", "codex.js"),
   );
@@ -151,7 +157,9 @@ export function parseCmdShimTargets(
   for (const match of shimContent.matchAll(pattern)) {
     const relative = match[1];
     if (!relative) continue;
+    if (/^[\\/]/.test(relative) || relative.includes(":")) continue;
     const absolute = win32.resolve(shimDir, relative);
+    if (!localWindowsPath(absolute)) continue;
     if (win32.basename(absolute).toLowerCase() === "node.exe") continue;
     if (!targets.includes(absolute)) targets.push(absolute);
   }
@@ -267,6 +275,8 @@ export async function resolveSpawnInvocation(
   options: ResolveSpawnOptions = {},
 ): Promise<SpawnInvocation> {
   const platform = options.platform ?? process.platform;
+  if (!validSelector(command, platform))
+    return { command, args: [...args], source: "unresolved" };
   if (platform !== "win32") {
     return { command, args: [...args], source: "passthrough" };
   }
@@ -280,8 +290,11 @@ export async function resolveSpawnInvocation(
   const trimmed = command.trim();
 
   if (win32.isAbsolute(trimmed) || hasPathSeparator(trimmed)) {
+    const fullPath = win32.resolve(cwd, trimmed);
+    if (!localWindowsPath(fullPath))
+      return { command, args: [...args], source: "unresolved" };
     const resolved = await resolveWindowsFile(
-      win32.resolve(cwd, trimmed),
+      fullPath,
       args,
       nodeExecutable,
       fileExists,
@@ -303,7 +316,9 @@ export async function resolveSpawnInvocation(
     return { command: nodeExecutable, args: [...args], source: "native" };
   }
 
-  const bundled = NODE_BUNDLED_ENTRY_SCRIPTS[bareName];
+  const bundled = Object.hasOwn(NODE_BUNDLED_ENTRY_SCRIPTS, bareName)
+    ? NODE_BUNDLED_ENTRY_SCRIPTS[bareName]
+    : undefined;
   const bundledEligible =
     bundled !== undefined &&
     (!knownExtension || SHIM_EXTENSIONS.includes(extension));
@@ -327,10 +342,7 @@ export async function resolveSpawnInvocation(
 
   // The current directory is deliberately NOT searched: a repository must not
   // be able to shadow `npx` or `uvx` with a planted executable.
-  const searchDirs = (lookupEnv(env, "PATH") ?? "")
-    .split(";")
-    .map((entry) => entry.trim().replace(/^"(.*)"$/, "$1"))
-    .filter(Boolean);
+  const searchDirs = windowsSearchDirs(lookupEnv(env, "PATH") ?? "");
   for (const dir of searchDirs) {
     const resolved = await resolveWindowsFile(
       win32.join(dir, trimmed),

@@ -1,4 +1,4 @@
-import { readFile, stat } from "node:fs/promises";
+import { lstat } from "node:fs/promises";
 import {
   basename,
   dirname,
@@ -9,6 +9,8 @@ import {
 } from "node:path";
 
 import { parse as parseToml } from "smol-toml";
+
+import { agentAuditFiles } from "./agent-audit-files.js";
 
 export const DEFAULT_PROJECT_DOC_MAX_BYTES = 32 * 1024;
 
@@ -30,16 +32,9 @@ export interface GuidanceDocument {
 
 async function pathExists(path: string): Promise<boolean> {
   try {
-    await stat(path);
+    // A marker defines a boundary by name. Never follow it to test its target.
+    await lstat(path);
     return true;
-  } catch {
-    return false;
-  }
-}
-
-async function isFile(path: string): Promise<boolean> {
-  try {
-    return (await stat(path)).isFile();
   } catch {
     return false;
   }
@@ -78,9 +73,16 @@ function configuredFilenames(value: unknown): string[] | null {
 
 export async function readTomlRecord(
   path: string,
+  projectRoot?: string,
 ): Promise<Record<string, unknown>> {
   try {
-    const parsed = parseToml(await readFile(path, "utf8"));
+    const files = await agentAuditFiles(
+      projectRoot ?? dirname(path),
+      projectRoot === undefined ? "Codex home" : "Project root",
+    );
+    const content = await files.read(path);
+    if (content === undefined) return {};
+    const parsed = parseToml(content);
     return parsed && typeof parsed === "object"
       ? (parsed as Record<string, unknown>)
       : {};
@@ -117,7 +119,10 @@ export async function readEffectiveGuidanceConfig(
 ): Promise<GuidanceConfig> {
   return guidanceConfigFromRecords([
     await readTomlRecord(join(codexHome, "config.toml")),
-    await readTomlRecord(join(projectRoot, ".codex", "config.toml")),
+    await readTomlRecord(
+      join(projectRoot, ".codex", "config.toml"),
+      projectRoot,
+    ),
   ]);
 }
 
@@ -169,17 +174,6 @@ export function guidanceCandidateFilenames(
   return names;
 }
 
-async function selectedGuidancePath(
-  directory: string,
-  candidateFilenames: string[],
-): Promise<string | null> {
-  for (const name of candidateFilenames) {
-    const candidate = join(directory, name);
-    if (await isFile(candidate)) return candidate;
-  }
-  return null;
-}
-
 function directoryChain(
   projectRoot: string,
   workingDirectory: string,
@@ -206,23 +200,29 @@ export async function discoverProjectGuidance(input: {
   let remaining = input.config.maxBytes;
   if (remaining === 0) return [];
   const candidateFilenames = guidanceCandidateFilenames(
-    input.config.fallbackFilenames,
+    configuredFilenames(input.config.fallbackFilenames) ?? [],
   );
   const documents: GuidanceDocument[] = [];
+  const files = await agentAuditFiles(input.projectRoot, "Project root");
 
   for (const directory of directoryChain(
     input.projectRoot,
     input.workingDirectory,
   )) {
     if (remaining === 0) break;
-    const path = await selectedGuidancePath(directory, candidateFilenames);
-    if (!path) continue;
-    const data = await readFile(path);
-    const selected = data.subarray(0, remaining);
-    const content = selected.toString("utf8");
-    if (!content.trim()) continue;
-    documents.push({ path, content, bytes: selected.length });
-    remaining -= selected.length;
+    for (const name of candidateFilenames) {
+      const path = join(directory, name);
+      const data = await files.readBytes(path);
+      if (!data) continue;
+      const selected = data.subarray(0, remaining);
+      const content = selected.toString("utf8");
+      if (content.trim()) {
+        documents.push({ path, content, bytes: selected.length });
+        remaining -= selected.length;
+      }
+      // Even an empty project override shadows lower-priority files.
+      break;
+    }
   }
   return documents;
 }
@@ -230,10 +230,10 @@ export async function discoverProjectGuidance(input: {
 export async function discoverGlobalGuidance(
   codexHome: string,
 ): Promise<GuidanceDocument | null> {
+  const files = await agentAuditFiles(codexHome, "Codex home");
   for (const name of ["AGENTS.override.md", "AGENTS.md"]) {
-    const path = join(codexHome, name);
-    if (!(await isFile(path))) continue;
-    const content = (await readFile(path, "utf8")).trim();
+    const path = join(files.root, name);
+    const content = (await files.read(path))?.trim();
     if (!content) continue;
     return { path, content, bytes: Buffer.byteLength(content) };
   }

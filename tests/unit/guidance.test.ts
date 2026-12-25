@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   discoverGlobalGuidance,
+  discoverProjectGuidance,
+  readEffectiveGuidanceConfig,
   findProjectRoot,
   guidanceConfigFromRecords,
   resolveProjectScope,
@@ -16,6 +18,62 @@ const created: string[] = [];
 afterEach(() => cleanupDirectories(created));
 
 describe("Codex guidance discovery", () => {
+  it("skips redirected configuration and nested guidance without changing the byte budget", async () => {
+    const root = await mkdtemp(join(tmpdir(), "ctxwise-guidance-links-"));
+    created.push(root);
+    const projectRoot = join(root, "repo");
+    const outside = join(root, "repo-backup");
+    const workingDirectory = join(projectRoot, "nested");
+    await mkdir(projectRoot);
+    await mkdir(outside);
+    await writeFile(join(outside, "config.toml"), "project_doc_max_bytes = 4");
+    await writeFile(join(outside, "AGENTS.md"), "outside");
+    await writeFile(
+      join(projectRoot, "AGENTS.md"),
+      Buffer.from([65, 0xff, 66, 67]),
+    );
+    await symlink(outside, join(projectRoot, ".codex"), "junction");
+    await symlink(outside, workingDirectory, "junction");
+    const config = await readEffectiveGuidanceConfig(
+      join(root, "missing"),
+      projectRoot,
+    );
+    expect(config.maxBytes).toBe(32768);
+    const input = { projectRoot, workingDirectory, config };
+    expect(await discoverProjectGuidance(input)).toEqual([
+      { path: join(projectRoot, "AGENTS.md"), content: "A\uFFFDBC", bytes: 4 },
+    ]);
+    expect(
+      await discoverProjectGuidance({
+        ...input,
+        config: { ...config, maxBytes: 3 },
+      }),
+    ).toEqual([
+      { path: join(projectRoot, "AGENTS.md"), content: "A\uFFFDB", bytes: 3 },
+    ]);
+  });
+  it.runIf(process.platform !== "win32")(
+    "skips linked overrides in both global and project guidance",
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), "ctxwise-global-links-"));
+      created.push(root);
+      const home = join(root, "home");
+      await mkdir(home);
+      await writeFile(join(root, "outside"), "outside");
+      await symlink(join(root, "outside"), join(home, "AGENTS.override.md"));
+      await writeFile(join(home, "AGENTS.md"), "local");
+      expect((await discoverGlobalGuidance(home))?.content).toBe("local");
+      expect(
+        (
+          await discoverProjectGuidance({
+            projectRoot: home,
+            workingDirectory: home,
+            config: guidanceConfigFromRecords([]),
+          })
+        ).map((d) => d.content),
+      ).toEqual(["local"]);
+    },
+  );
   it("finds the nearest configured project marker and falls back to the cwd", async () => {
     const root = await mkdtemp(join(tmpdir(), "ctxwise-guidance-root-"));
     created.push(root);

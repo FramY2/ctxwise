@@ -12,6 +12,7 @@ import {
   parseMcpServersFromJson,
   parseMcpServersFromToml,
 } from "../editors/vscode/src/analyzer.js";
+import { extractDocsScript } from "./support/docs-script.js";
 
 const tempDirs: string[] = [];
 
@@ -469,6 +470,20 @@ describe("ctxwise-vscode extension host lifecycle & multi-root support", () => {
 });
 
 describe("docs/index.html interactive calculator runtime verification", () => {
+  it("preserves JavaScript case when the script tags use mixed case", () => {
+    expect(extractDocsScript("<ScRiPt>loadPreset()</SCRIPT>")).toBe(
+      "loadPreset()",
+    );
+  });
+
+  it("rejects ambiguous or missing inline scripts", () => {
+    expect(() =>
+      extractDocsScript("<script>a()</script><script>b()</script>"),
+    ).toThrow();
+    expect(() => extractDocsScript('<script src="app.js"></script>')).toThrow();
+    expect(() => extractDocsScript("<script>   </script>")).toThrow();
+  });
+
   it("executes presets, TOML fallback, .claude/settings.json #105885 detection, and secret/placeholder rules in a browser-like VM", async () => {
     const { readFileSync } = await import("node:fs");
     const { fileURLToPath } = await import("node:url");
@@ -477,8 +492,7 @@ describe("docs/index.html interactive calculator runtime verification", () => {
       fileURLToPath(new URL("../docs/index.html", import.meta.url)),
       "utf8",
     );
-    const scriptMatch = /<script>([\s\S]*?)<\/script>/.exec(html);
-    expect(scriptMatch?.[1]).toBeTruthy();
+    const script = extractDocsScript(html);
 
     const elements = new Map<
       string,
@@ -523,7 +537,7 @@ describe("docs/index.html interactive calculator runtime verification", () => {
       },
     };
 
-    runInNewContext(scriptMatch?.[1] ?? "", sandbox);
+    runInNewContext(script, sandbox);
 
     // 1. Default heavy preset loaded on startup
     expect(getEl("mcpStats").textContent).toBe("3 srv · ~62 tools");

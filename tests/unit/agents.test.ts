@@ -1,5 +1,5 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { join, relative } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -12,6 +12,92 @@ import {
 import { withTempDir } from "../support/temp.js";
 
 describe("Multi-Agent Audit, Token Diet Compressor, and Sync", () => {
+  it("skips redirected rules, home settings and memory trees", async () => {
+    await withTempDir("ctxwise-agent-links-", async (dir) => {
+      const projectRoot = join(dir, "demo");
+      const claudeHome = join(dir, "home");
+      const other = join(dir, "home-backup");
+      await mkdir(projectRoot);
+      await mkdir(claudeHome);
+      await mkdir(join(other, "rules"), { recursive: true });
+      await mkdir(join(other, "demo", "memory"), { recursive: true });
+      await writeFile(join(other, "settings.json"), '{"disableAllHooks":true}');
+      await writeFile(join(other, "rules", "rule.md"), "Outside rule");
+      await writeFile(
+        join(other, "demo", "memory", "note.md"),
+        "Outside memory",
+      );
+      await symlink(other, join(projectRoot, ".cursor"), "junction");
+      await symlink(other, join(claudeHome, ".claude"), "junction");
+      await symlink(other, join(claudeHome, "projects"), "junction");
+      const report = await auditMultiAgentSurface({ projectRoot, claudeHome });
+      expect(report.agents.cursor.sources).toEqual([]);
+      expect(report.claudeHygiene.disableAllHooksPaths).toEqual([]);
+      expect(report.claudeHygiene.autoMemoryFiles).toEqual([]);
+      expect(report.agents.claude.sources).toEqual([]);
+    });
+  });
+
+  it("accepts independent local roots but rejects a linked or ambiguous audit root", async () => {
+    await withTempDir("ctxwise-agent-root-", async (dir) => {
+      const projectRoot = join(dir, "repo");
+      const home = join(dir, "José 開発", ".claude");
+      await mkdir(projectRoot);
+      await mkdir(home, { recursive: true });
+      await writeFile(join(home, "CLAUDE.md"), "Real home");
+      const report = await auditMultiAgentSurface({
+        projectRoot,
+        claudeHome: relative(process.cwd(), home),
+      });
+      expect(report.agents.claude.sources.map((s) => s.path)).toEqual([
+        "claude-home/CLAUDE.md",
+      ]);
+      await writeFile(
+        join(home, "settings.local.json"),
+        '{"disableAllHooks":true}',
+      );
+      const nested = await auditMultiAgentSurface({
+        projectRoot,
+        claudeHome: join(dir, "José 開発"),
+      });
+      expect(nested.agents.claude.sources).toEqual(
+        report.agents.claude.sources,
+      );
+      expect(nested.claudeHygiene.disableAllHooksPaths).toEqual([
+        "claude-home/.claude/settings.local.json",
+      ]);
+      const linked = join(dir, "linked");
+      await symlink(home, linked, "junction");
+      for (const claudeHome of [linked, join(dir, "bad\nname")]) {
+        await expect(
+          auditMultiAgentSurface({ projectRoot, claudeHome }),
+        ).rejects.toThrow(/Claude home/);
+      }
+      await expect(
+        auditMultiAgentSurface({ projectRoot: linked }),
+      ).rejects.toThrow(/Project root/);
+    });
+  });
+
+  it.runIf(process.platform !== "win32")(
+    "ignores linked files for inventory and guidance parity",
+    async () => {
+      await withTempDir("ctxwise-agent-files-", async (dir) => {
+        const projectRoot = join(dir, "demo");
+        await mkdir(join(projectRoot, ".claude"), { recursive: true });
+        const other = join(dir, "other");
+        await writeFile(other, '{"disableAllHooks":true}');
+        await writeFile(join(projectRoot, "AGENTS.md"), "Regular");
+        await symlink(other, join(projectRoot, "CLAUDE.md"));
+        await symlink(other, join(projectRoot, ".claude", "settings.json"));
+        const report = await auditMultiAgentSurface({ projectRoot });
+        expect(report.parityStatus).toBe("single-agent");
+        expect(report.agents.claude.sources).toEqual([]);
+        expect(report.claudeHygiene.settingsFiles).toEqual([]);
+      });
+    },
+  );
+
   it("compresses markdown guidance while preserving fenced code blocks", () => {
     const bloated = [
       "# Project Instructions",

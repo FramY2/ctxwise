@@ -8,14 +8,14 @@
   },
   "metadata": {
     "description": "CtxWise plugin marketplace: local-first context firewall, MCP schema tree-shaker, and token budget guard for Claude Code.",
-    "version": "2.1.1"
+    "version": "2.2.0"
   },
   "plugins": [
     {
       "name": "ctxwise",
       "source": "./",
       "description": "Audit CLAUDE.md, AGENTS.md, Cursor rules, and MCP configs locally: leaked secrets, prompt injection, token budgets, MCP schema weight, and cross-agent drift.",
-      "version": "2.1.1",
+      "version": "2.2.0",
       "author": {
         "name": "Christian Frascogna",
         "url": "https://github.com/FramY2"

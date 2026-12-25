@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { localExecutable } from "./local-executable.js";
 
 import { parseExecJsonl, type ExecParseResult } from "./events.js";
 import { analyzePromptInput, type XRayReport } from "./xray.js";
@@ -22,7 +23,10 @@ export interface InspectPromptOptions extends RunCodexOptions {}
 export async function inspectPromptInput(
   options: InspectPromptOptions,
 ): Promise<XRayReport> {
-  const command = options.command ?? "codex";
+  const command = await localExecutable(
+    options.command ?? "codex",
+    options.cwd,
+  );
   const args = [...(options.commandPrefixArgs ?? [])];
   if (options.profile) args.push("--profile", options.profile);
   if (options.model) args.push("--model", options.model);
@@ -79,7 +83,10 @@ export async function inspectPromptInput(
 export async function runCodex(
   options: RunCodexOptions,
 ): Promise<RunCodexResult> {
-  const command = options.command ?? "codex";
+  const command = await localExecutable(
+    options.command ?? "codex",
+    options.cwd,
+  );
   const args = [...(options.commandPrefixArgs ?? []), "exec", "--json"];
   if (options.profile) args.push("--profile", options.profile);
   if (options.model) args.push("--model", options.model);

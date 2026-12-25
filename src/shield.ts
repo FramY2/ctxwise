@@ -160,6 +160,10 @@ const HIDDEN_UNICODE_PATTERN =
 
 function maskSnippet(line: string): string {
   const trimmed = line.trim();
+  // A second finding on the same line must not expose a Git URL or its arguments.
+  if (/\bgit(?:\+[a-z0-9.-]+)?:\/\//i.test(trimmed)) {
+    return "Git dependency ***REDACTED***";
+  }
   const masked = trimmed
     .replace(/\b(sk-[A-Za-z0-9_-]{6})[A-Za-z0-9_-]{10,}\b/g, "$1***REDACTED***")
     .replace(
@@ -187,7 +191,10 @@ function maskSnippet(line: string): string {
 }
 
 function isPlaceholderSecret(value: string): boolean {
-  return /(?:\$\{[A-Z0-9_]+\}|\$[A-Z0-9_]+|\*\*\*REDACTED\*\*\*|YOUR[-_][A-Z0-9_-]+|(?:goes|put)[-_]here|changeme|example|placeholder|dummy|fake|test[_-]?key|<[^>]+>)/i.test(
+  // Look for a closing bracket only once, even with multiple opening brackets.
+  const opening = value.search(/<[^>]/);
+  if (opening !== -1 && value.includes(">", opening + 2)) return true;
+  return /(?:\$\{[A-Z0-9_]+\}|\$[A-Z0-9_]+|\*\*\*REDACTED\*\*\*|YOUR[-_][A-Z0-9_-]+|(?:goes|put)[-_]here|changeme|example|placeholder|dummy|fake|test[_-]?key)/i.test(
     value,
   );
 }
@@ -559,9 +566,12 @@ function classifyNpmSpec(rawSpec: string): PinStatus {
     /^(?:git\+|git:|github:|gitlab:|bitbucket:)/i.test(spec) ||
     /^[a-z0-9][\w.-]*\/[\w.-]+(?:#.*)?$/i.test(spec)
   ) {
-    return GIT_COMMIT_REF.test(spec)
-      ? { status: "pinned" }
-      : { status: "unpinned", packageName: spec.replace(/#.*$/, "") };
+    if (GIT_COMMIT_REF.test(spec)) return { status: "pinned" };
+    const fragment = spec.indexOf("#");
+    return {
+      status: "unpinned",
+      packageName: fragment < 0 ? spec : spec.slice(0, fragment),
+    };
   }
   const versionAt = spec.startsWith("@")
     ? spec.indexOf("@", 1)
@@ -583,13 +593,17 @@ function classifyPythonSpec(rawSpec: string): PinStatus {
       ? { status: "pinned" }
       : { status: "unpinned", packageName: spec.replace(/@[^@/]*$/, "") };
   }
-  const match = /^([A-Za-z0-9][A-Za-z0-9._-]*)(\[[^\]]*\])?\s*(.*)$/.exec(spec);
-  if (!match?.[1]) return { status: "skip" };
-  const name = match[1];
-  const constraint = (match[3] ?? "").trim();
+  const name = /^[A-Za-z0-9][A-Za-z0-9._-]*/.exec(spec)?.[0];
+  if (!name) return { status: "skip" };
+  const constraint = spec
+    .slice(name.length)
+    .replace(/^\[[^\]]*\]/, "")
+    .trim();
   if (/^===?\s*[^\s*,;]+$/.test(constraint)) return { status: "pinned" };
-  const atVersion = /^@\s*(.+)$/.exec(constraint)?.[1]?.trim();
-  if (atVersion && /^\d[\w.!+-]*$/.test(atVersion)) {
+  if (
+    constraint.startsWith("@") &&
+    /^\d[\w.!+-]*$/.test(constraint.slice(1).trim())
+  ) {
     return { status: "pinned" };
   }
   if (constraint.includes("/") || constraint.includes("\\")) {
@@ -753,20 +767,26 @@ function scanMcpConfigServers(
           lineIdx = findLineIndex(lines, hit.spec, serverLineIdx);
         if (lineIdx < 0) lineIdx = serverLineIdx;
         const lineNumber = lineIdx >= 0 ? lineIdx + 1 : 1;
-        const suggestion =
-          hit.ecosystem === "npm"
-            ? `${hit.packageName}@1.2.3`
-            : `${hit.packageName}==1.2.3`;
+        // Only registry names can appear in diagnostics. A Git spec may carry
+        // credentials, and even a normal package may share a line with secrets.
+        const registryName =
+          NPM_PACKAGE_NAME.test(hit.packageName) &&
+          !/(?:git\+|git:|github:|gitlab:|bitbucket:)/i.test(hit.spec)
+            ? maskSnippet(hit.packageName)
+            : undefined;
+        const label = registryName ? `"${registryName}"` : "a Git dependency";
+        const separator = hit.ecosystem === "npm" ? "@" : "==";
+        const advice = registryName
+          ? `Pin an exact version such as "${registryName}${separator}1.2.3".`
+          : "Pin it to a reviewed commit SHA.";
         findings.push({
           id: "unpinned-mcp-exec",
           category: "unpinned-mcp-exec",
           severity: "medium",
           path: displayPath,
           line: lineNumber,
-          message: `MCP server "${name}" auto-installs "${hit.spec}" via ${hit.runner} without a pinned version, so every session silently executes whatever the registry serves next (supply-chain rug-pull risk); pin an exact version such as "${suggestion}".`,
-          snippet: maskSnippet(
-            lines[lineNumber - 1] ?? `${hit.runner} ${hit.spec}`,
-          ),
+          message: `MCP server "${maskSnippet(name)}" auto-installs ${label} via ${hit.runner} without a pinned version. ${advice}`,
+          snippet: `${hit.runner} ${registryName ?? "[Git dependency]"}`,
         });
       }
     }
