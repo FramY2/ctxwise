@@ -17,6 +17,7 @@ import {
   WATCHED_RELATIVE_FILES,
   WATCHER_GLOB,
 } from "../editors/vscode/src/analyzer.js";
+import { extractDocsScript } from "./support/docs-script.js";
 
 const vscodeDir = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -137,7 +138,7 @@ describe("ctxwise-vscode analyzer parity (v1.3.0)", () => {
     const pkg = JSON.parse(
       readFileSync(join(vscodeDir, "package.json"), "utf8"),
     ) as Record<string, unknown>;
-    expect(pkg["version"]).toBe("2.1.1");
+    expect(pkg["version"]).toBe("2.2.0");
     expect(pkg["icon"]).toBe("icon.png");
     expect(pkg["license"]).toBe("Apache-2.0");
     expect(pkg["repository"]).toBeTruthy();
@@ -174,16 +175,13 @@ describe("ctxwise-vscode analyzer parity (v1.3.0)", () => {
   });
 });
 
-describe("docs/index.html v2.1.1 Browser Shield & Auto-Fix parity", () => {
+describe("docs/index.html v2.2.0 Browser Shield & Auto-Fix parity", () => {
   const repoRoot = join(vscodeDir, "..", "..");
   const htmlPath = join(repoRoot, "docs", "index.html");
 
   async function loadWebSandbox() {
     const html = readFileSync(htmlPath, "utf8");
-    const scriptMatch = /<script>([\s\S]*?)<\/script>/.exec(html);
-    if (!scriptMatch?.[1]) {
-      throw new Error("Expected inline <script> in docs/index.html");
-    }
+    const script = extractDocsScript(html);
     const { runInNewContext } = await import("node:vm");
     const makeEl = () => ({
       value: "",
@@ -254,13 +252,13 @@ describe("docs/index.html v2.1.1 Browser Shield & Auto-Fix parity", () => {
         },
       },
     };
-    runInNewContext(scriptMatch[1], sandbox);
+    runInNewContext(script, sandbox);
     return { html, els, sandbox, clipboard };
   }
 
-  it("displays v2.1.1, mcp-diet v0.3.1, and agent-wire-tap v0.3.0 versions", () => {
+  it("displays v2.2.0, mcp-diet v0.3.1, and agent-wire-tap v0.3.0 versions", () => {
     const html = readFileSync(htmlPath, "utf8");
-    expect(html).toContain("v2.1.1");
+    expect(html).toContain("v2.2.0");
     expect(html).toContain("v0.3.1");
     expect(html).toContain("v0.3.0");
     expect(html).not.toContain("v1.6.0");
