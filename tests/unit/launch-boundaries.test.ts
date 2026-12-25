@@ -1,4 +1,4 @@
-import { chmod, mkdir, writeFile } from "node:fs/promises";
+import { chmod, mkdir, realpath, symlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -53,6 +53,8 @@ describe("executable selection", () => {
       "tool --version",
       "--flag",
       "D:tool",
+      "C:\\bin\\",
+      "C:\\bin\\nul.exe",
       "\\\\server\\share\\tool.exe",
       "\\bin\\tool",
       "tool\n",
@@ -119,14 +121,16 @@ describe("executable selection", () => {
       await mkdir(bin);
       const target = join(bin, file);
       await writeFile(target, "fixture", { mode: 0o700 });
+      // The Windows temporary directory may use an 8.3 alias.
+      const canonical = await realpath(target);
       await expect(
         localExecutable(file, root, { PATH: "My tools" }),
       ).rejects.toThrow();
       await expect(
         localExecutable(join("My tools", file), root, {}),
-      ).resolves.toBe(target);
+      ).resolves.toBe(canonical);
       await expect(localExecutable(file, root, { PATH: bin })).resolves.toBe(
-        target,
+        canonical,
       );
       if (process.platform !== "win32") {
         await chmod(target, 0o600);
@@ -134,6 +138,21 @@ describe("executable selection", () => {
       }
     });
   });
+
+  it.runIf(process.platform !== "win32")(
+    "keeps the original launcher name for a local executable symlink",
+    async () => {
+      await withTempDir("ctxwise-bin-link-", async (root) => {
+        const binary = join(root, "runtime");
+        const launcher = join(root, "launcher");
+        await writeFile(binary, "fixture", { mode: 0o700 });
+        await symlink(binary, launcher);
+        await expect(
+          localExecutable("launcher", root, { PATH: root }),
+        ).resolves.toBe(join(await realpath(root), "launcher"));
+      });
+    },
+  );
 
   it("does not start an unresolved program, a directory or a malformed resolver result", async () => {
     await withTempDir("ctxwise-executable-", async (root) => {

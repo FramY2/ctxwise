@@ -13,6 +13,19 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 });
 
 describe("Codex audit directory boundaries", () => {
+  it("reports an unreadable override instead of counting lower-priority guidance", async () => {
+    await withTempDir("ctxwise-guidance-permission-", async (projectRoot) => {
+      await writeFile(join(projectRoot, "AGENTS.override.md"), "Selected");
+      await writeFile(join(projectRoot, "AGENTS.md"), "Fallback");
+      vi.mocked(open).mockRejectedValueOnce(
+        Object.assign(new Error("private-path"), { code: "EACCES" }),
+      );
+      await expect(auditCodexSurface({ projectRoot })).rejects.toThrow(
+        /^Cannot read an audit entry under the selected project root\.$/,
+      );
+    });
+  });
+
   it("keeps project config, definitions, skills and scripts under the selected root", async () => {
     await withTempDir("ctxwise-audit-redirect-", async (dir) => {
       const projectRoot = join(dir, "repo");

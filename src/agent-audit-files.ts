@@ -15,6 +15,13 @@ export async function agentAuditFiles(
     new Error(
       `${label} must be a local directory. Specify a link's target directly.`,
     );
+  // Only a missing entry permits a lower-priority source to take its place.
+  // Never include a private absolute path from an OS error in the report.
+  function unreadable(): never {
+    throw new Error(
+      `Cannot read an audit entry under the selected ${label.toLowerCase()}.`,
+    );
+  }
   let root: string;
   try {
     // Only the home accepts "~" as shorthand. A project named "~" is literal.
@@ -31,8 +38,11 @@ export async function agentAuditFiles(
     throw invalid();
   });
   if (info && (!info.isDirectory() || info.isSymbolicLink())) throw invalid();
-  const physical = info ? await realpath(root) : undefined;
-  if (physical && dirname(physical) !== (await realpath(dirname(root))))
+  const physical = info ? await realpath(root).catch(unreadable) : undefined;
+  if (
+    physical &&
+    dirname(physical) !== (await realpath(dirname(root)).catch(unreadable))
+  )
     throw invalid();
 
   async function checked(path: string, kind: "file" | "directory") {
@@ -44,17 +54,18 @@ export async function agentAuditFiles(
         return;
       const child = resolve(parent, name);
       if (!child.startsWith(parent + sep) || dirname(child) !== parent) return;
-      const entry = await lstat(child, { bigint: true }).catch(() => undefined);
+      const entry = await lstat(child, { bigint: true }).catch(
+        (error: NodeJS.ErrnoException) => {
+          if (error.code === "ENOENT") return undefined;
+          return unreadable();
+        },
+      );
       if (!entry || entry.isSymbolicLink()) return;
       const last = i === parts.length - 1;
       const wantFile = last && kind === "file";
       if (wantFile ? !entry.isFile() : !entry.isDirectory()) return;
-      const actual = await realpath(child).catch(() => undefined);
-      if (
-        !actual ||
-        !actual.startsWith(physical + sep) ||
-        dirname(actual) !== parent
-      )
+      const actual = await realpath(child).catch(unreadable);
+      if (!actual.startsWith(physical + sep) || dirname(actual) !== parent)
         return;
       if (last) return { actual, entry };
       parent = actual;
@@ -70,26 +81,25 @@ export async function agentAuditFiles(
       constants.O_RDONLY |
         (constants.O_NOFOLLOW ?? 0) |
         (constants.O_NONBLOCK ?? 0),
-    ).catch(() => undefined);
-    if (!handle) return;
+    ).catch(unreadable);
     try {
-      const opened = await handle.stat({ bigint: true });
+      const opened = await handle.stat({ bigint: true }).catch(unreadable);
       if (
         !opened.isFile() ||
         opened.dev !== file.entry.dev ||
         opened.ino !== file.entry.ino
       )
-        return;
-      return await handle.readFile().catch(() => undefined);
+        return unreadable();
+      return await handle.readFile().catch(unreadable);
     } finally {
-      await handle.close();
+      await handle.close().catch(unreadable);
     }
   }
 
   async function list(path: string) {
     const dir = await checked(path, "directory");
     if (!dir) return [];
-    return readdir(dir.actual, { withFileTypes: true }).catch(() => []);
+    return readdir(dir.actual, { withFileTypes: true }).catch(unreadable);
   }
 
   async function walk(

@@ -1,13 +1,16 @@
 import { constants } from "node:fs";
-import { access, realpath, stat } from "node:fs/promises";
+import { access, lstat, readdir, realpath, stat } from "node:fs/promises";
 import {
   basename,
   delimiter,
+  dirname,
   extname,
   isAbsolute,
   join,
   resolve,
+  win32,
 } from "node:path";
+import { checkedLocalPath, validWindowsComponent } from "./local-path.js";
 
 // A program name is a single filename. Explicit paths can contain spaces.
 // This validates selection, not the behavior of a program the operator trusts.
@@ -15,7 +18,10 @@ const PROGRAM_NAME = /^[\p{L}\p{N}_.@+][\p{L}\p{M}\p{N}_.@+-]*$/u;
 const CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 
 export function localWindowsPath(path: string): boolean {
-  return /^[a-z]:[\\/][^:*?"<>|\p{Cc}\p{Cf}\p{Zl}\p{Zp}]*$/iu.test(path);
+  return (
+    /^[a-z]:[\\/][^:*?"<>|\p{Cc}\p{Cf}\p{Zl}\p{Zp}]*$/iu.test(path) &&
+    win32.normalize(path).slice(3).split("\\").every(validWindowsComponent)
+  );
 }
 
 export function validSelector(
@@ -23,8 +29,13 @@ export function validSelector(
   platform = process.platform,
 ): boolean {
   if (!value || value !== value.trim() || CONTROL.test(value)) return false;
-  if (platform === "win32" && (/^[\\/]/.test(value) || value.includes(":")))
-    return localWindowsPath(value);
+  if (platform === "win32") {
+    if (/[\\/]$/.test(value) || !validWindowsComponent(win32.basename(value)))
+      return false;
+    if (/^[\\/]/.test(value) || value.includes(":"))
+      return localWindowsPath(value);
+  }
+  if (value.endsWith("/")) return false;
   if (value.startsWith("//")) return false;
   if (value.includes("/") || (platform === "win32" && value.includes("\\")))
     return true;
@@ -44,15 +55,29 @@ function localAbsolute(path: string): boolean {
     : isAbsolute(path) && !path.startsWith("//") && !CONTROL.test(path);
 }
 
-async function runnable(path: string): Promise<boolean> {
-  if (!localAbsolute(path)) return false;
+async function selectProgram(path: string): Promise<string | undefined> {
+  const selected = checkedLocalPath(path);
+  if (!selected) return;
   try {
-    const target = await realpath(path);
-    if (!localAbsolute(target) || !(await stat(target)).isFile()) return false;
+    const target = await realpath(selected);
+    if (!localAbsolute(target) || !(await stat(target)).isFile()) return;
     await access(target, constants.X_OK);
-    return true;
+    if (!(await lstat(selected)).isSymbolicLink()) return target;
+
+    // Keep an installed launcher's own name (e.g. a virtual environment's
+    // python symlink). Only accept a matching link in its real directory.
+    const parent = await realpath(dirname(selected));
+    if (!localAbsolute(parent)) return;
+    const entries = await readdir(parent, { withFileTypes: true });
+    const link = entries.find(
+      (entry) => entry.isSymbolicLink() && entry.name === basename(selected),
+    );
+    if (!link) return;
+    const launcher = join(parent, link.name);
+    if ((await realpath(launcher)) === target) return launcher;
   } catch {
-    return false;
+    // Continue PATH search on missing or inaccessible candidates.
+    return;
   }
 }
 
@@ -81,7 +106,8 @@ export async function localExecutable(
         ? resolve(dir, command + suffix)
         : join(dir, command + suffix);
       if (win && !/\.(exe|com)$/i.test(file)) continue;
-      if (await runnable(file)) return file;
+      const executable = await selectProgram(file);
+      if (executable) return executable;
     }
   }
   throw new Error("Local executable not found or not runnable.");
