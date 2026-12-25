@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { closeStdioChild } from "./stdio-child.js";
+import { localExecutable } from "./local-executable.js";
 
 import type {
   AuthMode,
@@ -80,7 +81,7 @@ export function renderAccountSnapshot(snapshot: AccountSnapshot): string {
 export async function queryAccountSnapshot(
   options: AccountQueryOptions = {},
 ): Promise<AccountSnapshot> {
-  const command = options.command ?? "codex";
+  const command = await localExecutable(options.command ?? "codex");
   const args = [
     ...(options.commandPrefixArgs ?? []),
     "app-server",

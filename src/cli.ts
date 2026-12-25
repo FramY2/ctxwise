@@ -41,6 +41,7 @@ import {
 import { loadPriceCatalog } from "./catalog.js";
 import { resolveCodexInvocation } from "./codex-command.js";
 import { localHomePath } from "./codex-home.js";
+import { localExecutable } from "./local-executable.js";
 import { renderCodexDoctorReport, runCodexDoctor } from "./codex-doctor.js";
 import { renderContextMap } from "./context-map.js";
 import {
@@ -69,7 +70,6 @@ import {
   buildMcpXrayReport,
   collectMcpEvidence,
   discoverMcpDeclarations,
-  expandHomePath,
   generateMcpDietWrapperSnippet,
   pruneMcpServers,
   renderMcpPruneReport,
@@ -113,9 +113,15 @@ function codexHome(value?: string): string {
 }
 
 function claudeHome(value?: string): string {
-  return expandHomePath(
-    value ?? process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"),
-  );
+  try {
+    return localHomePath(
+      value ?? process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"),
+    );
+  } catch {
+    throw new Error(
+      "Claude home must be a local directory with an unambiguous path.",
+    );
+  }
 }
 
 async function commandProjectScope(
@@ -777,15 +783,21 @@ program
   .action(async (options) => {
     process.stdout.write(`Node ${process.version}: ok\n`);
     const invocation = await resolveCodexInvocation(options.codexCommand);
+    const command = await localExecutable(invocation.command).catch(
+      () => undefined,
+    );
     await new Promise<void>((resolveDoctor) => {
-      const child = spawn(
-        invocation.command,
-        [...invocation.prefixArgs, "--version"],
-        {
-          shell: false,
-          windowsHide: true,
-        },
-      );
+      if (!command) {
+        process.stdout.write(
+          "Codex: unavailable (check the local executable)\n",
+        );
+        resolveDoctor();
+        return;
+      }
+      const child = spawn(command, [...invocation.prefixArgs, "--version"], {
+        shell: false,
+        windowsHide: true,
+      });
       let output = "";
       let settled = false;
       const finishDoctor = (message: string): void => {
