@@ -27,6 +27,30 @@ describe("Community Stack Presets", () => {
     expect(names).toContain("mcp-server-dev");
   });
 
+  it("writes the Nuxt 3 budget and SSR guidance for both agents", async () => {
+    await withTempDir("ctxwise-nuxt-", async (projectRoot) => {
+      const { budgetPath } = await applyPresetToProject({
+        projectRoot,
+        presetName: "nuxt-vue",
+        writeGuidance: true,
+      });
+
+      expect(parseYaml(await readFile(budgetPath, "utf8"))).toEqual({
+        version: 1,
+        maxKnownTokens: 2600,
+        maxContributorTokens: 950,
+        unknown: "warn",
+      });
+
+      for (const name of ["AGENTS.md", "CLAUDE.md"]) {
+        const guidance = await readFile(join(projectRoot, name), "utf8");
+        expect(guidance).toContain("Nuxt 3 + Vue 3 + TypeScript");
+        expect(guidance).toContain("useFetch");
+        expect(guidance).toContain("useRuntimeConfig(event)");
+      }
+    });
+  });
+
   it("generates Tauri v2 guidance only when requested", async () => {
     await withTempDir("ctxwise-tauri-", async (projectRoot) => {
       const options = { projectRoot, presetName: "tauri-rust" };

@@ -5,6 +5,11 @@ and semantic versioning.
 
 ## [Unreleased]
 
+### Added
+
+- `ctxwise preset nuxt-vue --with-guidance` writes a budget and starter guides
+  for Nuxt 3 projects using Vue 3 and TypeScript.
+
 ## [2.2.0] - 2026-12-25
 
 ### Added
