@@ -110,13 +110,28 @@ Run `--help` on any command for the full list of flags.
 | Review reported usage            | `receipt usage.jsonl --model MODEL_ID`                    | Counters from an explicitly supplied Codex result                                             |
 | Query or run Codex               | `quota`, `run --receipt "task"`                           | Starts Codex. A real task can consume quota or incur charges                                  |
 
+### Nuxt 3 and Vue 3 starter files
+
+Try the [Nuxt preset](presets/nuxt-vue.yaml) in a new directory. Running it
+in an existing directory can overwrite your budget and guides.
+
+```sh
+npx @framy2/ctxwise@2.3.0 preset nuxt-vue --with-guidance --project ./nuxt-demo
+```
+
+The budget allows 2,600 known startup tokens and 950 per contributor.
+Unknown measurements trigger warnings. Both `AGENTS.md` and `CLAUDE.md` cover
+typed Vue components, hydration, request-scoped state, private Nitro settings
+and project checks. For example, the guides explain how to check for duplicate
+requests on a hard reload. Omit `--with-guidance` to write only `ctxwise.budget.yaml`.
+
 ### Tauri v2 starter files
 
 For a Rust and TypeScript desktop app, try the [Tauri preset](presets/tauri-rust.yaml)
 in a new directory. Using an existing directory can overwrite files.
 
 ```sh
-npx @framy2/ctxwise@2.2.0 preset tauri-rust --with-guidance --project ./tauri-demo
+npx @framy2/ctxwise@2.3.0 preset tauri-rust --with-guidance --project ./tauri-demo
 ```
 
 The preset sets a budget of 2,800 known startup tokens and 1,000 per contributor.

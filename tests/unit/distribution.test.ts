@@ -27,15 +27,16 @@ describe("Release surface", () => {
     );
     expect(lock.packages[""].engines).toEqual(pkg.engines);
     expect(lock.version).toBe(pkg.version);
+    expect(lock.packages[""].version).toBe(pkg.version);
     for (const file of [
       ".claude-plugin/plugin.json",
       "plugins/ctxwise/.codex-plugin/plugin.json",
       "editors/vscode/package.json",
     ])
       expect((await manifest(file)).version).toBe(pkg.version);
-    expect(
-      (await manifest(".claude-plugin/marketplace.json")).plugins[0].version,
-    ).toBe(pkg.version);
+    const marketplace = await manifest(".claude-plugin/marketplace.json");
+    expect(marketplace.metadata.version).toBe(pkg.version);
+    expect(marketplace.plugins[0].version).toBe(pkg.version);
     const ci = parse(await read(".github/workflows/ci.yml"));
     expect(ci.jobs.quality.steps[0].with["persist-credentials"]).toBe(false);
     expect(ci.jobs.quality.strategy.matrix.node).not.toContain(20);
