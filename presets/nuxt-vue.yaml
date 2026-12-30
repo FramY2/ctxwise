@@ -1,0 +1,16 @@
+name: nuxt-vue
+stack: Nuxt 3 + Vue 3 + TypeScript
+description: A startup budget and guidance for typed Vue components, Nuxt hydration, and Nitro routes.
+budget:
+  maxKnownTokens: 2600
+  maxContributorTokens: 950
+  unknown: warn
+recommendedMcpServers:
+  - playwright
+  - github
+rules:
+  - 'Type `defineProps` and `defineEmits` in Vue components with `<script setup lang="ts">`.'
+  - "Load page data with `useFetch` or a keyed `useAsyncData`. On a hard reload, check that hydration reuses the server result without a second request."
+  - "Use keyed `useState` inside setup or a composable for shared SSR state. Keep request data out of module-level refs."
+  - "Read private configuration with `useRuntimeConfig(event)` in Nitro handlers under `server/api/`. Keep private values out of `runtimeConfig.public` and response bodies."
+  - "Run `npx nuxt typecheck`, the project tests, and `npm run build`. Check for hydration warnings on a direct page load."
