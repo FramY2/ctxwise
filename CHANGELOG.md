@@ -5,10 +5,21 @@ and semantic versioning.
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-30
+
 ### Added
 
-- `ctxwise preset nuxt-vue --with-guidance` writes a budget and starter guides
-  for Nuxt 3 projects using Vue 3 and TypeScript.
+- The new `nuxt-vue` preset sets a context budget for Nuxt 3, Vue 3 and
+  TypeScript. Add `--with-guidance` for starter guides covering typed
+  components, hydration, request-scoped state, private Nitro configuration
+  and project checks. Thanks to @Pybsama for
+  [#89](https://github.com/FramY2/ctxwise/pull/89).
+
+### Fixed
+
+- Pull requests from forks now run both CodeQL analyses directly, so the
+  required JavaScript/TypeScript check can complete on external contributions
+  ([#90](https://github.com/FramY2/ctxwise/pull/90)).
 
 ## [2.2.0] - 2026-12-25
 

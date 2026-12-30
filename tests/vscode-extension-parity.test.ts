@@ -138,7 +138,7 @@ describe("ctxwise-vscode analyzer parity (v1.3.0)", () => {
     const pkg = JSON.parse(
       readFileSync(join(vscodeDir, "package.json"), "utf8"),
     ) as Record<string, unknown>;
-    expect(pkg["version"]).toBe("2.2.0");
+    expect(pkg["version"]).toBe("2.3.0");
     expect(pkg["icon"]).toBe("icon.png");
     expect(pkg["license"]).toBe("Apache-2.0");
     expect(pkg["repository"]).toBeTruthy();
@@ -175,7 +175,7 @@ describe("ctxwise-vscode analyzer parity (v1.3.0)", () => {
   });
 });
 
-describe("docs/index.html v2.2.0 Browser Shield & Auto-Fix parity", () => {
+describe("docs/index.html v2.3.0 Browser Shield & Auto-Fix parity", () => {
   const repoRoot = join(vscodeDir, "..", "..");
   const htmlPath = join(repoRoot, "docs", "index.html");
 
@@ -256,9 +256,10 @@ describe("docs/index.html v2.2.0 Browser Shield & Auto-Fix parity", () => {
     return { html, els, sandbox, clipboard };
   }
 
-  it("displays v2.2.0, mcp-diet v0.3.1, and agent-wire-tap v0.3.0 versions", () => {
+  it("displays v2.3.0, mcp-diet v0.3.1, and agent-wire-tap v0.3.0 versions", () => {
     const html = readFileSync(htmlPath, "utf8");
-    expect(html).toContain("v2.2.0");
+    expect(html).toContain("@framy2/ctxwise v2.3.0</span>");
+    expect(html).toContain('class="pill">v2.3.0</span>');
     expect(html).toContain("v0.3.1");
     expect(html).toContain("v0.3.0");
     expect(html).not.toContain("v1.6.0");

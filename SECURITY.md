@@ -8,7 +8,7 @@ Use the latest 2.x release to get these changes.
 
 | Version | Supported |
 | ------- | --------- |
-| 2.2.0   | Yes       |
+| 2.3.0   | Yes       |
 | 1.0.x   | Yes       |
 | < 1.0.0 | No        |
 
