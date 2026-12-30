@@ -45,6 +45,42 @@ describe("Release surface", () => {
       ),
     ).toBe(true);
   });
+  it("runs the required CodeQL analysis on fork PRs without executing the project", async () => {
+    const workflow = parse(await read(".github/workflows/codeql.yml"));
+    // Filtering by file or using the base-branch event can strand fork PRs.
+    expect(workflow.on.pull_request).toEqual({ branches: ["main"] });
+    expect(workflow.on).not.toHaveProperty("pull_request_target");
+    expect(workflow.on.push.branches).toContain("main");
+    expect(workflow.on.schedule).toHaveLength(1);
+
+    const job = workflow.jobs.analyze;
+    expect(job.name).toBe("Analyze (${{ matrix.language }})");
+    expect(job.strategy.matrix.language).toEqual(
+      expect.arrayContaining(["javascript-typescript", "actions"]),
+    );
+    for (const stage of [job, ...job.steps]) {
+      expect(stage.if).toBeUndefined();
+      expect(stage["continue-on-error"] ?? false).toBe(false);
+    }
+    expect(job.permissions).toEqual({
+      contents: "read",
+      "security-events": "write",
+    });
+    const [checkout, init, analyze] = job.steps;
+    expect(job.steps).toHaveLength(3);
+    expect(checkout.uses).toMatch(/^actions\/checkout@[a-f0-9]{40}$/);
+    expect(checkout.with["persist-credentials"]).toBe(false);
+    expect(checkout.with.ref).toBeUndefined();
+    expect(init.uses).toMatch(/^github\/codeql-action\/init@[a-f0-9]{40}$/);
+    expect(init.with.languages).toBe("${{ matrix.language }}");
+    expect(init.with["build-mode"]).toBe("none");
+    expect(init.with.queries).toBe("security-extended");
+    expect(parse(init.with.config)["threat-models"]).toBe("local");
+    expect(analyze.uses).toBe(init.uses.replace("/init@", "/analyze@"));
+    expect(analyze.with.category).toBe("/language:${{ matrix.language }}");
+    expect(analyze.with.upload ?? "always").toBe("always");
+    expect(analyze.with["wait-for-processing"] ?? true).toBe(true);
+  });
   it("ships only reviewed brand files and avoids copying a local assets directory", async () => {
     const pkg = await manifest("package.json");
     expect(pkg.files).not.toContain("assets");
