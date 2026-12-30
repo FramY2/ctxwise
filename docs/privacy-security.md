@@ -85,8 +85,19 @@ boundary.
 
 ## Automated analysis
 
-GitHub CodeQL runs the extended JavaScript/TypeScript query suite with the
-`remote_and_local` threat model on pushes, pull requests, and a weekly schedule.
+The [CodeQL workflow](../.github/workflows/codeql.yml) scans JavaScript/TypeScript
+and GitHub Actions on pushes to `main`, pull requests targeting `main` (including
+forks), and a weekly schedule. It runs the extended security suite and requests
+local sources in addition to the default remote threat model. The analysis
+checks out the PR merge commit without persisting credentials, installing
+dependencies or running the project's build scripts.
+
+Keep GitHub's default CodeQL setup off while this workflow is active. Default
+setup excludes fork PRs and blocks uploads from advanced setup. The required
+`Analyze (javascript-typescript)` job must run even for documentation-only
+changes. If a first-time contributor needs approval, review the changes and
+approve the workflow in GitHub before merging.
+
 The initial scan produced one actionable prompt-role property-injection finding,
 which was fixed in v0.2.1. Findings tied only to the fake Codex test process are
 classified as test-only; executable and root-path findings are reviewed against
