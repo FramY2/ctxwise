@@ -112,12 +112,29 @@ Run `--help` on any command for the full list of flags.
 
 ### Nuxt 3 and Vue 3 starter files
 
-Try the [Nuxt preset](presets/nuxt-vue.yaml) in a new directory. Running it
-in an existing directory can overwrite your budget and guides.
+Try the [Nuxt preset](presets/nuxt-vue.yaml) in a new directory. The first
+command can overwrite an existing budget and guides. The second checks the
+same directory without editing the project.
 
 ```sh
-npx @framy2/ctxwise@2.3.0 preset nuxt-vue --with-guidance --project ./nuxt-demo
+npx @framy2/ctxwise@2.4.0 preset nuxt-vue --with-guidance --project ./nuxt-demo
+npx @framy2/ctxwise@2.4.0 budget --project ./nuxt-demo --fail-on-exceed
 ```
+
+Inside `nuxt-demo`, choose which project instructions to include.
+
+- `budget --project .` sets the app as the project root and loads its policy.
+  Parent project instructions stay out of the estimate. User-level sources
+  still follow the usual home settings.
+- `budget --agent codex --policy ./ctxwise.budget.yaml` uses the app's limits
+  while keeping root detection. If the Git root is above the app, Codex
+  guidance from that root through the app counts. For example, 10 parent
+  tokens and 5 app tokens exceed a limit of 12 only when both are included.
+
+Bare `budget` looks for the policy at the detected root. If the policy seems
+missing, check the project path first. From a subdirectory, `init` and
+`preset` stop before replacing files in a parent project they detected.
+Earlier versions could overwrite the parent's budget and instructions.
 
 The budget allows 2,600 known startup tokens and 950 per contributor.
 Unknown measurements trigger warnings. Both `AGENTS.md` and `CLAUDE.md` cover
@@ -131,15 +148,41 @@ For a Rust and TypeScript desktop app, try the [Tauri preset](presets/tauri-rust
 in a new directory. Using an existing directory can overwrite files.
 
 ```sh
-npx @framy2/ctxwise@2.3.0 preset tauri-rust --with-guidance --project ./tauri-demo
+npx @framy2/ctxwise@2.4.0 preset tauri-rust --with-guidance --project ./tauri-demo
 ```
 
 The preset sets a budget of 2,800 known startup tokens and 1,000 per contributor.
 It writes matching `AGENTS.md` and `CLAUDE.md` guides for typed IPC, capabilities,
 state management and tests. Omit `--with-guidance` to write only `ctxwise.budget.yaml`.
 
+### MCP servers in budget checks
+
+The default `budget --agent all` uses the largest known startup estimate
+across agents. Each active server declared in `.mcp.json` or
+`.cursor/mcp.json` adds an unmeasured schema for its client. Recommendations,
+absent files, empty server maps and disabled entries add none.
+
+Both files can start with a UTF-8 BOM. An empty JSON object is a valid
+empty inventory. A blank file, malformed JSON, invalid UTF-8 or a file
+without a valid server map adds one unknown configuration to `unknownSurfaces.configProfileSources`.
+Recognized servers in a partial inventory still count separately in
+`unknownSurfaces.mcpToolSchemaSurfaces`. Run `agents --json` to find files
+whose `mcpInventoryStatus` is `unknown` or `partial`. Only `disabled` and
+`enabled` on a server entry are read. A server turned off in client settings
+still counts.
+
+The [mcp-server-dev preset](presets/mcp-server-dev.yaml) sets `unknown: fail`.
+With its policy loaded, `budget --fail-on-exceed` can exit 2 where 2.3.0
+exited 0, even below both numeric limits. Without `--fail-on-exceed`, a
+blocking finding still appears in the report and the command exits 0.
+`--unknown warn` keeps these findings informational. For the GitHub Action,
+set `unknown: warn` in the policy file.
+
 ### Safety and evidence
 
+- `preset` and `init` check for existing targets before
+  writing to an automatically detected parent directory. Running from the
+  project root or passing `--project` can still replace files.
 - Start with read-only checks. `sync --dry-run` makes no changes. Actual
   replacements create private, non-clobbering backups. Each replacement is
   atomic on its own. `--compress` can change Markdown, so review the result.
