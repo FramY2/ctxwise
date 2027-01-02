@@ -153,6 +153,88 @@ describe("combineBudgetSnapshots", () => {
     expect(report.unknownSurfaces.configProfileSources).toBe(1);
   });
 
+  it("keeps unmeasured MCP schemas in scope independently of the heaviest agent", () => {
+    const codex = codexSnapshot({
+      estimatedKnownStartupTokens: 500,
+      unmeasuredConfigSources: 1,
+      mcpServers: 1,
+    });
+    const inventory = multiAgent(
+      [
+        {
+          ...source("claude", "mcp-config", "project/.mcp.json", 20),
+          mcpServers: ["shared"],
+        },
+      ],
+      [
+        {
+          ...source("cursor", "mcp-config", "project/.cursor/mcp.json", 30),
+          mcpServers: ["shared", "extra"],
+        },
+      ],
+    );
+
+    for (const [agent, known, config, schemas] of [
+      ["claude", 20, 0, 1],
+      ["cursor", 30, 0, 2],
+      ["codex", 500, 1, 1],
+      ["all", 500, 1, 4],
+    ] as const) {
+      const { snapshot } = combineBudgetSnapshots(codex, inventory, agent);
+      const report = evaluateContextBudget(snapshot, {
+        maxKnownTokens: 500,
+        unknown: "fail",
+      });
+      expect(report, agent).toMatchObject({
+        status: "unknown",
+        estimatedKnownStartupTokens: known,
+        unknownSurfaces: {
+          configProfileSources: config,
+          mcpToolSchemaSurfaces: schemas,
+          total: config + schemas,
+        },
+        violations: [{ kind: "unknown-surfaces", blocking: true }],
+      });
+    }
+  });
+
+  it("counts undecipherable configs separately from known MCP declarations", () => {
+    const codex = codexSnapshot({ unmeasuredConfigSources: 2, mcpServers: 1 });
+    const report = multiAgent(
+      [
+        {
+          ...source("claude", "mcp-config", "project/.mcp.json", 10),
+          mcpInventoryStatus: "unknown",
+        },
+      ],
+      [
+        {
+          ...source("cursor", "mcp-config", "project/.cursor/mcp.json", 20),
+          mcpServers: ["visible"],
+          mcpInventoryStatus: "partial",
+        },
+      ],
+    );
+    for (const [agent, config, schemas] of [
+      ["claude", 1, 0],
+      ["cursor", 1, 1],
+      ["all", 4, 2],
+      ["codex", 2, 1],
+    ] as const) {
+      const { snapshot } = combineBudgetSnapshots(codex, report, agent);
+      const budget = evaluateContextBudget(snapshot, {
+        maxKnownTokens: 100,
+        unknown: "fail",
+      });
+      expect(budget.unknownSurfaces, agent).toEqual({
+        configProfileSources: config,
+        mcpToolSchemaSurfaces: schemas,
+        total: config + schemas,
+      });
+      expect(budget.status).toBe("unknown");
+    }
+  });
+
   it("budgets one selected agent in isolation", () => {
     const codex = codexSnapshot({
       status: "error",

@@ -461,7 +461,7 @@ program
       options.maxContributorTokens ?? policy?.maxContributorTokens;
     if (maxKnownTokens === undefined && maxContributorTokens === undefined) {
       throw new Error(
-        `Provide --max-known-tokens, --max-contributor-tokens, or --policy with a numeric limit (or run \`ctxwise init\` to create ${DEFAULT_BUDGET_POLICY_FILE}).`,
+        `Use --project <path> to select the directory containing ${DEFAULT_BUDGET_POLICY_FILE}, or provide --max-known-tokens, --max-contributor-tokens, or --policy with a numeric limit.`,
       );
     }
     const audit = await auditCodexSurface({ codexHome: home, ...scope });
@@ -1246,6 +1246,30 @@ program
     }
   });
 
+async function applyProjectPreset(
+  presetName: string,
+  options: { project?: string; json: boolean },
+  writeGuidance: boolean,
+) {
+  const scope = await commandProjectScope(codexHome(), options.project);
+  const applied = await applyPresetToProject({
+    presetName,
+    projectRoot: scope.projectRoot,
+    writeGuidance,
+    preserveExisting:
+      !options.project && scope.projectRoot !== resolve(process.cwd()),
+  });
+  if (options.json) printJson(applied);
+  else {
+    process.stdout.write(
+      `Applied preset ${applied.preset.name} -> ${applied.budgetPath}\n`,
+    );
+    for (const gPath of applied.guidancePaths) {
+      process.stdout.write(`Wrote ${gPath}\n`);
+    }
+  }
+}
+
 program
   .command("preset")
   .description(
@@ -1275,22 +1299,7 @@ program
       }
       return;
     }
-    const home = codexHome();
-    const scope = await commandProjectScope(home, options.project);
-    const applied = await applyPresetToProject({
-      presetName: name,
-      projectRoot: scope.projectRoot,
-      writeGuidance: Boolean(options.withGuidance),
-    });
-    if (options.json) printJson(applied);
-    else {
-      process.stdout.write(
-        `Applied preset ${applied.preset.name} -> ${applied.budgetPath}\n`,
-      );
-      for (const gPath of applied.guidancePaths) {
-        process.stdout.write(`Wrote ${gPath}\n`);
-      }
-    }
+    await applyProjectPreset(name, options, Boolean(options.withGuidance));
   });
 
 program
@@ -1305,22 +1314,7 @@ program
   .option("--json", "Print structured JSON", false)
   .action(async (presetArg: string | undefined, options) => {
     const presetName = options.preset ?? presetArg ?? "nextjs-typescript";
-    const home = codexHome();
-    const scope = await commandProjectScope(home, options.project);
-    const applied = await applyPresetToProject({
-      presetName,
-      projectRoot: scope.projectRoot,
-      writeGuidance: options.guidance !== false,
-    });
-    if (options.json) printJson(applied);
-    else {
-      process.stdout.write(
-        `Applied preset ${applied.preset.name} -> ${applied.budgetPath}\n`,
-      );
-      for (const gPath of applied.guidancePaths) {
-        process.stdout.write(`Wrote ${gPath}\n`);
-      }
-    }
+    await applyProjectPreset(presetName, options, options.guidance !== false);
   });
 
 program.parseAsync(process.argv).catch((error: unknown) => {

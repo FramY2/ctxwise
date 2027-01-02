@@ -542,6 +542,9 @@ describe(".cursor/mcp.json and .vscode/mcp.json support", () => {
     expect(
       parseJsonc('{\n // c\n "a": "http://x//y", /* b */ "b": [1, 2,],\n}'),
     ).toEqual({ a: "http://x//y", b: [1, 2] });
+    // Library users can still wrap the single-argument form. Checked by tsc.
+    const args: Parameters<typeof parseJsonc> = ["{}"];
+    expect(parseJsonc(...args)).toEqual({});
   });
 
   it('discovers servers from .cursor/mcp.json and VS Code\'s "servers" key with env/cwd', async () => {

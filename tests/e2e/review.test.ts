@@ -1,5 +1,11 @@
 import { execFile, execFileSync } from "node:child_process";
-import { mkdir, readFile, truncate, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  readdir,
+  readFile,
+  truncate,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -24,6 +30,301 @@ function run(cwd: string, ...args: string[]) {
   });
 }
 describe("Review commands", { timeout: 40_000 }, () => {
+  it("applies and checks the Nuxt preset in the same nested app", async () => {
+    await withTempDir("ctxwise-nuxt-cli-", async (repo) => {
+      const app = join(repo, "nuxt-demo");
+      await mkdir(join(repo, ".git"));
+      await mkdir(join(app, "pages"), { recursive: true });
+      await writeFile(join(repo, "AGENTS.md"), "Parent instructions\n");
+      await writeFile(
+        join(repo, "ctxwise.budget.yaml"),
+        "version: 1\nmaxKnownTokens: 1\n",
+      );
+      const config = "export default defineNuxtConfig({ ssr: true })\n";
+      await writeFile(join(app, "nuxt.config.ts"), config);
+      await writeFile(
+        join(app, "pages", "index.vue"),
+        '<script setup lang="ts">const { data } = await useFetch("/api/items")</script>\n',
+      );
+      await run(
+        repo,
+        "preset",
+        "nuxt-vue",
+        "--with-guidance",
+        "--project",
+        "./nuxt-demo",
+      );
+      const guide = await readFile(join(app, "AGENTS.md"), "utf8");
+      expect(await readFile(join(app, "CLAUDE.md"), "utf8")).toBe(guide);
+      expect(guide).toContain("useState");
+      expect(await readFile(join(app, "nuxt.config.ts"), "utf8")).toBe(config);
+      const known = Math.ceil(guide.length / 4);
+      for (const [cwd, project] of [
+        [repo, "./nuxt-demo"],
+        [app, "."],
+      ] as const) {
+        const { stdout } = await run(
+          cwd,
+          "budget",
+          "--project",
+          project,
+          "--json",
+          "--fail-on-exceed",
+        );
+        expect(JSON.parse(stdout)).toMatchObject({
+          policy: "ctxwise.budget.yaml",
+          limits: {
+            maxKnownTokens: 2600,
+            maxContributorTokens: 950,
+            unknown: "warn",
+          },
+          status: "within-budget",
+          estimatedKnownStartupTokens: known,
+          agentBreakdown: {
+            agents: { codex: known, claude: known, cursor: 0 },
+          },
+          unknownSurfaces: { total: 0 },
+        });
+      }
+      // Without an explicit root, the parent policy still governs the repo.
+      await expect(
+        run(app, "budget", "--fail-on-exceed"),
+      ).rejects.toMatchObject({
+        code: 2,
+      });
+    });
+  });
+
+  it("uses a nested policy with or without the parent's Codex guidance", async () => {
+    await withTempDir("ctxwise-policy-scope-", async (repo) => {
+      const app = join(repo, "app");
+      await mkdir(join(repo, ".git"));
+      await mkdir(app);
+      await writeFile(join(repo, "AGENTS.md"), "r".repeat(40));
+      await writeFile(join(app, "AGENTS.md"), "a".repeat(20));
+      await writeFile(
+        join(app, "ctxwise.budget.yaml"),
+        "version: 1\nmaxKnownTokens: 12\n",
+      );
+      const args = ["budget", "--agent", "codex", "--json"];
+      const scoped = await run(
+        app,
+        ...args,
+        "--project",
+        ".",
+        "--fail-on-exceed",
+      );
+      expect(JSON.parse(scoped.stdout)).toMatchObject({
+        status: "within-budget",
+        estimatedKnownStartupTokens: 5,
+      });
+      const inherited = await run(
+        app,
+        ...args,
+        "--policy",
+        "./ctxwise.budget.yaml",
+      );
+      expect(JSON.parse(inherited.stdout)).toMatchObject({
+        status: "over-budget",
+        estimatedKnownStartupTokens: 15,
+        limits: { maxKnownTokens: 12 },
+        policy: "app/ctxwise.budget.yaml",
+      });
+    });
+  });
+
+  it("points a nested budget check at --project without suggesting a write", async () => {
+    await withTempDir("ctxwise-nuxt-policy-", async (repo) => {
+      await mkdir(join(repo, ".git"));
+      await run(repo, "preset", "nuxt-vue", "--project", "app");
+      const check = run(join(repo, "app"), "budget");
+      await expect(check).rejects.toMatchObject({
+        code: 1,
+        stderr: expect.stringContaining("--project"),
+      });
+      await expect(check).rejects.toMatchObject({
+        stderr: expect.not.stringContaining("ctxwise init"),
+      });
+    });
+  });
+
+  it.each([
+    ["AGENTS.md", ["init"]],
+    ["CLAUDE.md", ["preset", "nuxt-vue", "--with-guidance"]],
+    ["ctxwise.budget.yaml", ["preset", "nuxt-vue"]],
+  ] as const)(
+    "preserves an auto-detected parent's %s before writing any file",
+    async (name, args) => {
+      await withTempDir("ctxwise-nuxt-parent-", async (repo) => {
+        const app = join(repo, "app");
+        await mkdir(join(repo, ".git"));
+        await mkdir(app);
+        await writeFile(join(repo, name), "Keep this parent file.\n");
+        const before = await readdir(repo);
+        await expect(run(app, ...args)).rejects.toMatchObject({
+          code: 1,
+          stderr: expect.stringContaining("--project"),
+        });
+        expect(await readdir(repo)).toEqual(before);
+        expect(await readFile(join(repo, name), "utf8")).toBe(
+          "Keep this parent file.\n",
+        );
+        expect(await readdir(app)).toEqual([]);
+      });
+    },
+  );
+
+  it("still replaces files when init runs from the project root", async () => {
+    await withTempDir("ctxwise-nuxt-root-", async (repo) => {
+      await mkdir(join(repo, ".git"));
+      for (const name of ["AGENTS.md", "CLAUDE.md", "ctxwise.budget.yaml"]) {
+        await writeFile(join(repo, name), "Replace this file.\n");
+      }
+      await run(repo, "init", "nuxt-vue");
+      for (const name of ["AGENTS.md", "CLAUDE.md", "ctxwise.budget.yaml"]) {
+        expect(await readFile(join(repo, name), "utf8")).not.toContain(
+          "Replace this file.",
+        );
+      }
+    });
+  });
+
+  // A backslash is an ordinary filename character outside Windows.
+  it.skipIf(process.platform === "win32")(
+    "protects the parent when the directory name starts with two dots",
+    async () => {
+      await withTempDir("ctxwise-nuxt-dots-", async (repo) => {
+        const app = join(repo, "..\\app");
+        await mkdir(join(repo, ".git"));
+        await mkdir(app);
+        await writeFile(join(repo, "AGENTS.md"), "Keep this parent file.\n");
+        // Homes reject a backslash in their path, so keep them outside the app.
+        const init = exec(process.execPath, [tsx, cli, "init"], {
+          cwd: app,
+          timeout: 15_000,
+          env: {
+            ...process.env,
+            CODEX_HOME: join(repo, "empty-home"),
+            CLAUDE_CONFIG_DIR: join(repo, "empty-claude"),
+          },
+        });
+        await expect(init).rejects.toMatchObject({
+          code: 1,
+          stderr: expect.stringContaining("--project"),
+        });
+        expect(await readFile(join(repo, "AGENTS.md"), "utf8")).toBe(
+          "Keep this parent file.\n",
+        );
+      });
+    },
+  );
+
+  it("only checks the files an implicit parent preset would write", async () => {
+    await withTempDir("ctxwise-nuxt-policy-only-", async (repo) => {
+      await mkdir(join(repo, ".git"));
+      await mkdir(join(repo, "app"));
+      await writeFile(join(repo, "AGENTS.md"), "Parent guidance\n");
+      await run(join(repo, "app"), "init", "nuxt-vue", "--no-guidance");
+      expect(await readFile(join(repo, "AGENTS.md"), "utf8")).toBe(
+        "Parent guidance\n",
+      );
+      expect(
+        await readFile(join(repo, "ctxwise.budget.yaml"), "utf8"),
+      ).toContain("maxKnownTokens: 2600");
+    });
+  });
+
+  it("warns or blocks on active Claude and Cursor schemas without probing them", async () => {
+    await withTempDir("ctxwise-nuxt-mcp-", async (app) => {
+      await run(app, "preset", "nuxt-vue", "--project", ".");
+      await mkdir(join(app, ".cursor"));
+      const active = { command: "synthetic-never-launched" };
+      await writeFile(
+        join(app, ".mcp.json"),
+        JSON.stringify({
+          mcpServers: { docs: active, disabled: { ...active, disabled: true } },
+        }),
+      );
+      await writeFile(
+        join(app, ".cursor", "mcp.json"),
+        JSON.stringify({
+          mcpServers: {
+            docs: active,
+            test: active,
+            off: { ...active, enabled: false },
+          },
+        }),
+      );
+      const args = ["budget", "--project", ".", "--json", "--fail-on-exceed"];
+      const warn = await run(app, ...args);
+      expect(JSON.parse(warn.stdout)).toMatchObject({
+        status: "within-budget",
+        unknownSurfaces: { mcpToolSchemaSurfaces: 3, total: 3 },
+        summary: { blocking: 0 },
+      });
+      expect(warn.stdout).not.toContain(active.command);
+      const strict = [...args, "--unknown", "fail"];
+      for (const agent of ["claude", "cursor", "all"]) {
+        await expect(
+          run(app, ...strict, "--agent", agent),
+        ).rejects.toMatchObject({
+          code: 2,
+          stdout: expect.stringContaining("unknown-surfaces"),
+        });
+      }
+      const codex = await run(app, ...strict, "--agent", "codex");
+      expect(JSON.parse(codex.stdout).unknownSurfaces.total).toBe(0);
+    });
+  });
+
+  it("applies mcp-server-dev to malformed and BOM-prefixed inventories", async () => {
+    await withTempDir("ctxwise-strict-mcp-", async (app) => {
+      await run(app, "preset", "mcp-server-dev", "--project", ".");
+      await mkdir(join(app, ".cursor"));
+      await writeFile(
+        join(app, ".mcp.json"),
+        '{"mcpServers":{"private-opaque":',
+      );
+      await writeFile(
+        join(app, ".cursor/mcp.json"),
+        '\uFEFF{"mcpServers":{"one":{},"two":{}}}',
+      );
+      const args = ["budget", "--project", ".", "--json"];
+      const info = await run(app, ...args);
+      expect(info.stdout).not.toContain("private-opaque");
+      expect(JSON.parse(info.stdout)).toMatchObject({
+        limits: { unknown: "fail" },
+        status: "unknown",
+        unknownSurfaces: {
+          configProfileSources: 1,
+          mcpToolSchemaSurfaces: 2,
+          total: 3,
+        },
+        summary: { blocking: 1 },
+      });
+      for (const agent of ["claude", "cursor", "all"]) {
+        await expect(
+          run(app, ...args, "--agent", agent, "--fail-on-exceed"),
+        ).rejects.toMatchObject({
+          code: 2,
+          stdout: expect.stringContaining("unknown-surfaces"),
+        });
+      }
+      const warn = await run(
+        app,
+        ...args,
+        "--unknown",
+        "warn",
+        "--fail-on-exceed",
+      );
+      expect(JSON.parse(warn.stdout)).toMatchObject({
+        status: "within-budget",
+        unknownSurfaces: { total: 3 },
+        summary: { blocking: 0 },
+      });
+    });
+  });
+
   it("validates the original Codex home before expansion and honors an explicit local override", async () => {
     await withTempDir("ctxwise-env-home-", async (cwd) => {
       const options = {

@@ -13,6 +13,7 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 
 import { auditCodexSurface, type AuditReport } from "./audit.js";
 import { agentAuditFiles } from "./agent-audit-files.js";
+import { parseJsonc } from "./mcp-xray.js";
 import {
   denyEntriesProtectClaudeSettings,
   extractPermissionsDenyList,
@@ -39,8 +40,14 @@ export interface AgentSurfaceFile {
   path: string;
   characters: number;
   estimatedTokens: number;
-  /** Active (non-disabled) MCP server names, populated for `mcp-config` files. */
+  /**
+   * Active (non-disabled) server names for `mcp-config` files. Absent when the
+   * inventory of `.mcp.json` or `.cursor/mcp.json` is unknown. In those two
+   * files, an empty array is a known empty inventory.
+   */
   mcpServers?: string[];
+  /** Present when `.mcp.json` or `.cursor/mcp.json` could not be read in full. */
+  mcpInventoryStatus?: "unknown" | "partial";
 }
 
 export interface AgentSurfaceSummary {
@@ -200,6 +207,45 @@ function extractDeniedMcpServerNames(value: unknown): string[] {
   return [];
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function projectMcpInventory(
+  bytes: Buffer,
+  raw: string,
+): Pick<AgentSurfaceFile, "mcpServers" | "mcpInventoryStatus"> {
+  const unknown = { mcpInventoryStatus: "unknown" } as const;
+  // Replacement characters from a lossy decode must never become server names.
+  if (!isUtf8(bytes)) return unknown;
+  let config: unknown;
+  try {
+    config = parseJsonc(raw.replace(/^\uFEFF/, ""), { requireComplete: true });
+  } catch {
+    return unknown;
+  }
+  if (!isRecord(config)) return unknown;
+  if (Object.keys(config).length === 0) return { mcpServers: [] };
+  const servers = Object.hasOwn(config, "mcpServers")
+    ? config.mcpServers
+    : config.servers;
+  if (!isRecord(servers)) return unknown;
+
+  const mcpServers: string[] = [];
+  let incomplete = false;
+  for (const [name, server] of Object.entries(servers)) {
+    if (!name.trim() || !isRecord(server)) {
+      incomplete = true;
+      continue;
+    }
+    if (!isMcpServerDisabled(server)) mcpServers.push(name);
+  }
+  if (!incomplete) return { mcpServers };
+  return mcpServers.length
+    ? { mcpServers, mcpInventoryStatus: "partial" }
+    : unknown;
+}
+
 export async function auditMultiAgentSurface(options: {
   projectRoot: string;
   claudeHome?: string;
@@ -237,10 +283,15 @@ export async function auditMultiAgentSurface(options: {
     files = project,
     baseDir = files.root,
   ) => {
-    const raw = await files.read(fullPath);
-    if (!raw?.trim()) return;
+    const bytes = await files.readBytes(fullPath);
+    if (!bytes) return;
+    const raw = bytes.toString("utf8");
+    const budgetMcp =
+      kind === "mcp-config" && (agent === "claude" || agent === "cursor");
+    const blank = !raw.trim();
+    if (blank && !budgetMcp) return;
     const rel = relative(baseDir, fullPath).replaceAll("\\", "/");
-    const estimatedTokens = Math.ceil(raw.length / 4);
+    const estimatedTokens = blank ? 0 : Math.ceil(raw.length / 4);
     if (kind === "guidance" || kind === "rule" || kind === "memory") {
       potentialSavings += compressMarkdownGuidance(raw).savedTokens;
     }
@@ -251,7 +302,9 @@ export async function auditMultiAgentSurface(options: {
       characters: raw.length,
       estimatedTokens,
     };
-    if (kind === "mcp-config") {
+    if (budgetMcp) {
+      Object.assign(entry, projectMcpInventory(bytes, raw));
+    } else if (kind === "mcp-config") {
       const servers = parseMcpConfigServers(raw);
       entry.mcpServers = servers
         ? Object.entries(servers)
@@ -891,10 +944,13 @@ export function renderMultiAgentReport(report: MultiAgentReport): string {
   const { claude, codex, cursor } = report.agents;
   const describeFile = (file: AgentSurfaceFile): string => {
     const base = `- ~${file.estimatedTokens.toLocaleString("en-US")} tokens · ${file.kind} · ${file.path}`;
-    if (file.kind !== "mcp-config" || !file.mcpServers) return base;
+    if (file.kind !== "mcp-config") return base;
+    if (!file.mcpServers) return `${base} (MCP inventory unknown)`;
     const count = file.mcpServers.length;
     const names = count > 0 ? `: ${file.mcpServers.join(", ")}` : "";
-    return `${base} (${count} MCP server${count === 1 ? "" : "s"}${names})`;
+    const partial =
+      file.mcpInventoryStatus === "partial" ? " · partial inventory" : "";
+    return `${base} (${count} MCP server${count === 1 ? "" : "s"}${names}${partial})`;
   };
   const describeAgent = (name: string, agent: AgentSurfaceSummary) =>
     `${name} ~${agent.estimatedStartupTokens.toLocaleString("en-US")} tokens (${agent.files} file${agent.files === 1 ? "" : "s"})`;

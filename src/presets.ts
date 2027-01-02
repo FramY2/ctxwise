@@ -1,5 +1,15 @@
-import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import {
+  lstat,
+  mkdir,
+  open,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+  type FileHandle,
+} from "node:fs/promises";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
@@ -93,11 +103,75 @@ export function resolvePresetName(name: string): string {
   return PRESET_ALIASES[normalized] ?? normalized;
 }
 
+function existingTargetError(path: string): Error {
+  return new Error(
+    `Refusing to overwrite ${basename(path)} in an auto-detected parent. Review the destination and select it explicitly with --project <path>.`,
+  );
+}
+
+/** Remove a file only while it is still the empty one behind this handle. */
+async function removeIfStillEmpty(path: string, handle: FileHandle) {
+  try {
+    const ours = await handle.stat({ bigint: true });
+    const current = await lstat(path, { bigint: true });
+    if (
+      current.dev !== ours.dev ||
+      current.ino !== ours.ino ||
+      current.size !== 0n
+    )
+      return false;
+    await rm(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Create every file without replacing an entry that appeared meanwhile. */
+async function createNewFiles(files: { path: string; content: string }[]) {
+  const reserved: { path: string; content: string; handle: FileHandle }[] = [];
+  try {
+    // Reserve every name first. A conflict then finds only empty files of ours.
+    for (const { path, content } of files) {
+      try {
+        reserved.push({ path, content, handle: await open(path, "wx") });
+      } catch (error) {
+        const left: string[] = [];
+        for (const file of reserved) {
+          if (!(await removeIfStillEmpty(file.path, file.handle)))
+            left.push(basename(file.path));
+        }
+        const reason =
+          (error as NodeJS.ErrnoException).code === "EEXIST"
+            ? existingTargetError(path)
+            : (error as Error);
+        if (left.length)
+          reason.message += ` Left in place: ${left.join(", ")}.`;
+        throw reason;
+      }
+    }
+    for (const { content, handle } of reserved) {
+      try {
+        await handle.writeFile(content, "utf8");
+      } catch (error) {
+        throw new Error(
+          `Could not finish writing the preset. Check these new files before retrying: ${files.map((file) => basename(file.path)).join(", ")}.`,
+          { cause: error },
+        );
+      }
+    }
+  } finally {
+    await Promise.allSettled(reserved.map(({ handle }) => handle.close()));
+  }
+}
+
 export async function applyPresetToProject(options: {
   presetName: string;
   projectRoot: string;
   presetsDir?: string;
   writeGuidance?: boolean;
+  /** Protect existing targets when a nested CLI invocation discovers a parent. */
+  preserveExisting?: boolean;
 }): Promise<{
   preset: CtxWisePreset;
   budgetPath: string;
@@ -124,18 +198,33 @@ export async function applyPresetToProject(options: {
     unknown: preset.budget.unknown,
   });
 
-  await mkdir(root, { recursive: true });
-  await writeFile(budgetPath, budgetYaml, "utf8");
-
-  const guidancePaths: string[] = [];
-  if (options.writeGuidance) {
-    const markdown = renderPresetGuidanceMarkdown(preset);
-    for (const fileName of ["AGENTS.md", "CLAUDE.md"]) {
-      const target = join(root, fileName);
-      await writeFile(target, markdown, "utf8");
-      guidancePaths.push(target);
+  const guidancePaths = options.writeGuidance
+    ? [join(root, "AGENTS.md"), join(root, "CLAUDE.md")]
+    : [];
+  if (options.preserveExisting) {
+    // Check the whole set before creating the budget, including dangling links.
+    for (const target of [budgetPath, ...guidancePaths]) {
+      const entry = await lstat(target).catch(
+        (error: NodeJS.ErrnoException) => {
+          if (error.code !== "ENOENT") throw error;
+          return undefined;
+        },
+      );
+      if (entry) throw existingTargetError(target);
     }
   }
+
+  await mkdir(root, { recursive: true });
+  const files = [{ path: budgetPath, content: budgetYaml }];
+  if (guidancePaths.length > 0) {
+    const content = renderPresetGuidanceMarkdown(preset);
+    files.push(...guidancePaths.map((path) => ({ path, content })));
+  }
+  // An entry created after the preflight must not be overwritten either.
+  if (options.preserveExisting) await createNewFiles(files);
+  else
+    for (const { path, content } of files)
+      await writeFile(path, content, "utf8");
 
   return {
     preset,
