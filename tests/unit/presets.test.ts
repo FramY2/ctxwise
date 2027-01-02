@@ -1,4 +1,4 @@
-import { readdir, readFile } from "node:fs/promises";
+import { lstat, readdir, readFile, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -48,6 +48,24 @@ describe("Community Stack Presets", () => {
         expect(guidance).toContain("useFetch");
         expect(guidance).toContain("useRuntimeConfig(event)");
       }
+    });
+  });
+
+  it("protects a dangling guide link before creating the other preset files", async () => {
+    await withTempDir("ctxwise-preset-link-", async (projectRoot) => {
+      const link = join(projectRoot, "CLAUDE.md");
+      await symlink(join(projectRoot, "missing"), link, "junction");
+
+      await expect(
+        applyPresetToProject({
+          projectRoot,
+          presetName: "nuxt-vue",
+          writeGuidance: true,
+          preserveExisting: true,
+        }),
+      ).rejects.toThrow(/CLAUDE\.md/);
+      expect(await readdir(projectRoot)).toEqual(["CLAUDE.md"]);
+      expect((await lstat(link)).isSymbolicLink()).toBe(true);
     });
   });
 

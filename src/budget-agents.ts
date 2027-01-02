@@ -1,6 +1,10 @@
 import { isAbsolute, relative } from "node:path";
 
-import type { MultiAgentReport, SupportedAgentId } from "./agents.js";
+import type {
+  AgentSurfaceSummary,
+  MultiAgentReport,
+  SupportedAgentId,
+} from "./agents.js";
 import type { AuditContributor, AuditSnapshot } from "./audit-summary.js";
 
 /** File written by `ctxwise init` / `ctxwise preset` and auto-loaded by `ctxwise budget`. */
@@ -54,6 +58,22 @@ function largest(contributors: AuditContributor[]): AuditContributor[] {
   return sorted.slice(0, 1);
 }
 
+// Count each incomplete file once, independently of any recognized servers.
+function unmeasuredMcp(...summaries: AgentSurfaceSummary[]) {
+  let mcpServers = 0;
+  let unmeasuredConfigSources = 0;
+  for (const summary of summaries) {
+    for (const source of summary.sources) {
+      if (source.kind !== "mcp-config") continue;
+      if (source.mcpServers) mcpServers += source.mcpServers.length;
+      if (!source.mcpServers || source.mcpInventoryStatus) {
+        unmeasuredConfigSources++;
+      }
+    }
+  }
+  return { mcpServers, unmeasuredConfigSources };
+}
+
 function nonCodexSnapshot(
   report: MultiAgentReport,
   agent: Exclude<BudgetAgent, "codex">,
@@ -68,8 +88,7 @@ function nonCodexSnapshot(
       .length,
     skills: summary.sources.filter((source) => source.kind === "skill").length,
     plugins: 0,
-    mcpServers: 0,
-    unmeasuredConfigSources: 0,
+    ...unmeasuredMcp(summary),
     topContributors: largest(contributors),
     recommendations: [],
   };
@@ -82,8 +101,8 @@ function nonCodexSnapshot(
  * Agents load their own startup files independently, so `all` applies the
  * budget to the heaviest single agent session instead of summing agents (a
  * synced CLAUDE.md + AGENTS.md pair is never double-counted). The largest
- * contributor is taken across every agent, and audit errors / unmeasured
- * surfaces from the Codex audit still apply.
+ * contributor and unmeasured schemas cover every selected agent, even
+ * when two clients use the same server name. Codex audit errors still apply.
  */
 export function combineBudgetSnapshots(
   codexSnapshot: AuditSnapshot,
@@ -119,10 +138,14 @@ export function combineBudgetSnapshots(
     ...agentContributors(report, "claude"),
     ...agentContributors(report, "cursor"),
   ]);
+  const mcp = unmeasuredMcp(report.agents.claude, report.agents.cursor);
   return {
     snapshot: {
       ...codexSnapshot,
       estimatedKnownStartupTokens: agents[budgetedAgent],
+      mcpServers: codexSnapshot.mcpServers + mcp.mcpServers,
+      unmeasuredConfigSources:
+        codexSnapshot.unmeasuredConfigSources + mcp.unmeasuredConfigSources,
       topContributors,
     },
     breakdown: {

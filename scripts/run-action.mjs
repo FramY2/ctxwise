@@ -139,12 +139,16 @@ if (policy || limit !== "0") {
         ? r.status
         : "unknown";
       const max = r.limits?.maxKnownTokens;
+      const unknown = r.unknownSurfaces?.total;
       return (
         status +
         " · " +
         count(r.estimatedKnownStartupTokens) +
         " estimated known tokens" +
-        (max !== undefined ? " / " + count(max) : "")
+        (max !== undefined ? " / " + count(max) : "") +
+        (unknown === undefined || unknown === 0
+          ? ""
+          : " · unmeasured sources: " + count(unknown))
       );
     },
   );

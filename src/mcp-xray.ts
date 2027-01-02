@@ -145,8 +145,18 @@ async function exists(path: string): Promise<boolean> {
 /**
  * Parse JSON that may contain `//` / `/* *\/` comments and trailing commas
  * (JSONC, as accepted by VS Code and Cursor for `mcp.json`).
+ * Inventory checks require complete syntax. Existing discovery and lockfile
+ * callers retain their tolerant parsing behavior.
  */
-export function parseJsonc(text: string): unknown {
+export function parseJsonc(
+  text: string,
+  options: { requireComplete: boolean },
+): unknown;
+export function parseJsonc(text: string): unknown;
+export function parseJsonc(
+  text: string,
+  options = { requireComplete: false },
+): unknown {
   try {
     return JSON.parse(text);
   } catch {
@@ -176,6 +186,11 @@ export function parseJsonc(text: string): unknown {
     } else if (char === "/" && next === "*") {
       i += 2;
       while (i < text.length && !(text[i] === "*" && text[i + 1] === "/")) i++;
+      if (options.requireComplete) {
+        if (i === text.length) throw new SyntaxError("Unclosed JSONC comment");
+        // A comment separates tokens. Removing it must never join two fragments.
+        withoutComments += " ";
+      }
       i++;
     } else {
       withoutComments += char;
@@ -199,7 +214,17 @@ export function parseJsonc(text: string): unknown {
     if (char === ",") {
       let j = i + 1;
       while (j < withoutComments.length && /\s/.test(withoutComments[j]!)) j++;
-      if (withoutComments[j] === "}" || withoutComments[j] === "]") continue;
+      if (withoutComments[j] === "}" || withoutComments[j] === "]") {
+        if (options.requireComplete) {
+          let k = i - 1;
+          while (k >= 0 && /\s/.test(withoutComments[k]!)) k--;
+          if (withoutComments[k] === "{" || withoutComments[k] === "[")
+            throw new SyntaxError(
+              "Unexpected comma in an empty JSONC container",
+            );
+        }
+        continue;
+      }
     }
     output += char;
   }

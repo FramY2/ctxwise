@@ -26,7 +26,7 @@ async function fixture(root: string, options: Record<string, string>) {
     if(process.env.BAD_REPORT===args[0]){ console.log("invalid payload SHOULD_NOT_BE_LOGGED"); process.exit(1) }
     const reports={
       shield:{summary:{total:1,high:1}},
-      budget:{status:"within-budget",estimatedKnownStartupTokens:120,limits:{maxKnownTokens:4000}},
+      budget:{status:"within-budget",estimatedKnownStartupTokens:120,limits:{maxKnownTokens:4000},unknownSurfaces:{total:3}},
       agents:{parityStatus:"synced",agents:{codex:{files:1,estimatedStartupTokens:120}}},
       drift:{status:"clean",summary:{total:0}},
     };
@@ -106,6 +106,7 @@ describe("Composite action", { timeout: 20_000 }, () => {
       ]);
       expect(r.summary).toContain("Impact from fixture");
       expect(r.summary).toContain("120");
+      expect(r.summary).toContain("unmeasured sources: 3");
       expect(r.summary).toContain("1 high");
     });
   });

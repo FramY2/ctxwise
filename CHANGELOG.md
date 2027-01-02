@@ -5,6 +5,35 @@ and semantic versioning.
 
 ## [Unreleased]
 
+## [2.4.0] - 2027-01-02
+
+### Changed
+
+- **Stricter CI results with `unknown: fail`.** `budget` now counts MCP
+  servers declared in `.mcp.json` and `.cursor/mcp.json` as unmeasured
+  schemas. The `mcp-server-dev` preset sets this policy, so
+  `budget --fail-on-exceed` can exit 2 where 2.3.0 exited 0. Pass
+  `--unknown warn` to keep these findings informational. The GitHub Action
+  always enforces the policy and fails the job, so set `unknown: warn` in the
+  policy file there. Known token estimates stay the same.
+- `agents --json` adds `mcpInventoryStatus` to `.mcp.json` and
+  `.cursor/mcp.json` when the server list is `unknown` or `partial`.
+  `mcpServers` is absent when the list is unknown.
+- The GitHub Action budget summary shows how many sources were not measured.
+
+### Fixed
+
+- From a subdirectory, `init` and `preset` no longer replace files in an
+  automatically detected parent project. If a target already exists, they
+  leave the parent unchanged and ask for `--project`. Earlier versions could overwrite the parent's
+  budget, `AGENTS.md` and `CLAUDE.md`.
+- When no budget policy is found, `budget` points to `--project` instead of
+  suggesting `ctxwise init`.
+- `agents` and `budget` read `.mcp.json` and `.cursor/mcp.json` files that
+  start with a UTF-8 BOM. A blank or malformed file, invalid UTF-8 or a
+  missing server map counts as one unknown configuration instead of an empty
+  server list.
+
 ## [2.3.0] - 2026-12-30
 
 ### Added

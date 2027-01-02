@@ -12,6 +12,112 @@ import {
 import { withTempDir } from "../support/temp.js";
 
 describe("Multi-Agent Audit, Token Diet Compressor, and Sync", () => {
+  it("reads BOM-prefixed JSON and JSONC without changing the file estimates", async () => {
+    await withTempDir("ctxwise-mcp-bom-", async (projectRoot) => {
+      const claude = '\uFEFF{"mcpServers":{"docs":{},"off":{"disabled":true}}}';
+      const cursor =
+        '\uFEFF{ // project\n "mcpServers":{"test":{},"off":{"enabled":false},},}';
+      await mkdir(join(projectRoot, ".cursor"));
+      await writeFile(join(projectRoot, ".mcp.json"), claude);
+      await writeFile(join(projectRoot, ".cursor/mcp.json"), cursor);
+
+      const { agents } = await auditMultiAgentSurface({ projectRoot });
+      expect(agents.claude.sources[0]).toMatchObject({
+        mcpServers: ["docs"],
+        estimatedTokens: Math.ceil(claude.length / 4),
+      });
+      expect(agents.cursor.sources[0]).toMatchObject({
+        mcpServers: ["test"],
+        estimatedTokens: Math.ceil(cursor.length / 4),
+      });
+    });
+  });
+
+  it.each([
+    ["empty file", ""],
+    ["blank file", "  \n"],
+    ["unsupported container", '{"other":{}}'],
+    ["truncated JSON", '{"mcpServers":{"private-opaque":'],
+    ["invalid JSONC", '\uFEFF{ // unfinished\n "mcpServers":'],
+    ["unterminated block comment", '{"mcpServers":{}} /* unfinished'],
+    ["comma in an empty map", '{"mcpServers":{,}}'],
+    [
+      "comment splitting a token",
+      '{"mcpServers":{"off":{"enabled":fa/* gap */lse}}}',
+    ],
+    ["invalid map", '{"mcpServers":[]}'],
+    ["invalid entry", '{"mcpServers":{"private-opaque":false}}'],
+    [
+      "invalid UTF-8 in a key",
+      Buffer.concat([
+        Buffer.from('{"mcpServers":{"'),
+        Buffer.from([0xff]),
+        Buffer.from('":{}}}'),
+      ]),
+    ],
+  ] as const)(
+    "marks %s as an unknown inventory without inventing a server",
+    async (_, content) => {
+      await withTempDir("ctxwise-mcp-unknown-", async (projectRoot) => {
+        await mkdir(join(projectRoot, ".cursor"));
+        await writeFile(join(projectRoot, ".mcp.json"), content);
+        await writeFile(join(projectRoot, ".cursor/mcp.json"), content);
+        const report = await auditMultiAgentSurface({ projectRoot });
+        for (const agent of ["claude", "cursor"] as const) {
+          const [file] = report.agents[agent].sources;
+          expect(file?.kind).toBe("mcp-config");
+          expect(file?.mcpServers).toBeUndefined();
+          expect(file?.mcpInventoryStatus).toBe("unknown");
+        }
+        const text = renderMultiAgentReport(report);
+        expect(text).toContain("MCP inventory unknown");
+        expect(text).not.toContain("0 MCP servers");
+        expect(JSON.stringify(report) + text).not.toContain("private-opaque");
+      });
+    },
+  );
+
+  it("keeps recognized declarations alongside incomplete inventory", async () => {
+    await withTempDir("ctxwise-mcp-partial-", async (projectRoot) => {
+      await writeFile(
+        join(projectRoot, ".mcp.json"),
+        '{"mcpServers":{"kept":{"command":"fixture"},"private-opaque":null}}',
+      );
+      const report = await auditMultiAgentSurface({ projectRoot });
+      expect(report.agents.claude.sources[0]).toMatchObject({
+        mcpServers: ["kept"],
+        mcpInventoryStatus: "partial",
+      });
+      expect(renderMultiAgentReport(report)).toContain("partial");
+      expect(JSON.stringify(report)).not.toContain("private-opaque");
+    });
+  });
+
+  it("keeps empty inventories distinct from absent or linked files", async () => {
+    await withTempDir("ctxwise-mcp-empty-", async (dir) => {
+      const projectRoot = join(dir, "repo");
+      const other = join(dir, "other");
+      await mkdir(projectRoot);
+      await mkdir(other);
+      await writeFile(join(other, "mcp.json"), '{"mcpServers":{"outside":{}}}');
+      await symlink(other, join(projectRoot, ".cursor"), "junction");
+      const empty = await auditMultiAgentSurface({ projectRoot });
+      expect(empty.agents.claude.sources).toEqual([]);
+      expect(empty.agents.cursor.sources).toEqual([]);
+      for (const content of [
+        "{}",
+        '{"mcpServers":{}}',
+        '{"mcpServers":{"off":{"disabled":true}}}',
+      ]) {
+        await writeFile(join(projectRoot, ".mcp.json"), content);
+        const { agents } = await auditMultiAgentSurface({ projectRoot });
+        const [file] = agents.claude.sources;
+        expect(file?.mcpServers).toEqual([]);
+        expect(file?.mcpInventoryStatus).toBeUndefined();
+      }
+    });
+  });
+
   it("skips redirected rules, home settings and memory trees", async () => {
     await withTempDir("ctxwise-agent-links-", async (dir) => {
       const projectRoot = join(dir, "demo");
